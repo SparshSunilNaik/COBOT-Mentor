@@ -1,0 +1,67 @@
+{
+  "name": "cobot-mentor",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "COBOT Mentor - AI academic project mentorship platform (Cloudflare Pages + D1)",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "vite",
+    "dev:api": "wrangler pages dev dist --port 8788 --persist-to .wrangler/state --live-reload=false",
+    "build": "npm run typecheck && vite build",
+    "build:web": "vite build",
+    "local": "node scripts/local.mjs",
+    "preview:cf": "npm run build:web && wrangler pages dev dist --port 8788 --persist-to .wrangler/state",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate:local": "wrangler d1 migrations apply cobot-db --local --persist-to .wrangler/state",
+    "db:seed:local": "node scripts/seed-local.mjs",
+    "db:reset:local": "node scripts/reset-local.mjs",
+    "typecheck": "tsc -p tsconfig.web.json && tsc -p tsconfig.server.json && tsc -p tsconfig.tooling.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "bench:auth": "node scripts/bench-pbkdf2.mjs",
+    "test:all": "npm run typecheck && npm run test && npm run test:e2e"
+  },
+  "dependencies": {
+    "@fontsource-variable/saira": "^5.3.0",
+    "@react-three/fiber": "^9.8.2",
+    "@tanstack/react-query": "^5.108.5",
+    "dompurify": "^3.5.1",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.23",
+    "marked": "^18.4.0",
+    "motion": "^15.0.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.3",
+    "recharts": "^3.11.3",
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "@playwright/test": "^1.65.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "drizzle-kit": "^0.31.11",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
+  },
+  "allowScripts": {
+    "esbuild@0.18.20": true,
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true,
+    "workerd@1.20261201.1": true
+  }
+}

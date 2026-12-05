@@ -1,0 +1,12 @@
+# Copy to .dev.vars (git-ignored) for local development. Never commit real keys.
+# Wrangler loads .dev.vars automatically for `wrangler pages dev`.
+
+# Groq (primary local provider, free tier): https://console.groq.com/keys
+GROQ_API_KEY=
+
+# Gemini (optional). Free-tier content is used by Google to improve products: synthetic data only, and it must also be
+# listed in AI_APPROVED_PROVIDERS (wrangler.jsonc vars or override here) before it is used.
+GEMINI_API_KEY=
+
+# Used to salt IP hashes in audit logs and rate-limit keys. Any long random string.
+SESSION_SECRET=change-me-to-a-long-random-string
