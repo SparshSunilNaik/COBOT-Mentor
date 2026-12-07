@@ -139,9 +139,7 @@ export function StudentDetail({ scope }: { scope: 'hod' | 'faculty' }) {
         </Pane>
         <Pane title="Learning records" aside="Staff only">
           {learning.state === 'awaiting_evidence' ? (
-            <EmptyState title="Awaiting evidence">
-              No assessments yet. This is not a judgement of performance: reviews start once there are enough mentoring conversations.
-            </EmptyState>
+            <p className="text-sm text-slate">No assessment records yet. See the learning trajectory below for what is queued.</p>
           ) : (
             <p className="text-sm text-slate">
               {learning.records} assessment records{learning.lastAssessedAt ? `, latest ${formatRelative(learning.lastAssessedAt)}` : ''}. The trajectory

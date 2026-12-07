@@ -20,6 +20,8 @@ const env = {
   OLLAMA_BASE_URL: mock.url,
   OLLAMA_MENTOR_MODEL: 'mentor-mock',
   OLLAMA_ASSESSMENT_MODEL: 'assessor-mock',
+  // Poll quickly so the browser suite can watch a review be processed end to end.
+  ASSESSMENT_INTERVAL_MS: '2000',
 };
 
 function run(cmd: string, args: string[]) {
