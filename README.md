@@ -7,19 +7,28 @@ evidence over time.
 Runs as a single Node.js server with a SQLite database, and uses a **self-hosted Ollama** server for inference. Develop on
 Windows (localhost); deploy later to an Ubuntu workstation that already runs Ollama. There are no cloud dependencies.
 
-**Status:** Phase 2 (text mentorship) implemented and tested locally against a deterministic mock model server. Nothing is
-deployed. See [`docs/`](docs/) for architecture, security, database, Ollama, deployment and acceptance criteria.
+**Status:** Text mentorship (Phase 2), learning intelligence (Phase 3), the security audit (Phase 4) and deployment tooling
+(Phase 5) are implemented. They are tested on Windows against a deterministic mock model server. Nothing is deployed:
+
+* the Linux install, systemd and Docker paths are prepared but not yet run on Linux;
+* no real-model run has happened yet.
+
+To deploy on the workstation, follow [`docs/WORKSTATION_QUICKSTART.md`](docs/WORKSTATION_QUICKSTART.md). See [`docs/`](docs/) for architecture, security, database, Ollama, deployment and acceptance criteria.
 
 ## Run it locally (Windows, macOS or Linux)
 
 Requirements: **Node.js 24.7 or newer** (uses the built-in `node:sqlite` and `crypto.argon2`; tested on 26.9) and npm.
 
+Run every npm command **from the repository folder**, the one that contains `package.json`. Running it from the parent
+folder (for example `D:\ment`) fails with `npm error ENOENT … package.json`.
+
 ```powershell
+cd D:\ment\COBOT-Mentor
 npm install
 npm run local
 ```
 
-Or double-click `start-local.cmd`. Then open **http://127.0.0.1:8787**.
+Or double-click `start-local.cmd`, which always runs from its own folder. Then open **http://127.0.0.1:8787**.
 
 `npm run local` creates `.env` from `.env.example` on first run (with a random `SESSION_SECRET`), applies migrations to
 `data/cobot.db` (taking a verified backup first if the database exists), seeds synthetic demo data on first run, builds the
@@ -62,6 +71,10 @@ seeding). The login page lists the accounts in development; seeding is refused w
 | `npm test` | Vitest API suite (fresh SQLite database per file; mock Ollama) |
 | `npm run test:e2e` | Playwright against the bundled server on :8790 with an isolated database and mock Ollama |
 | `npm run smoke:ollama` | Real-inference smoke test against `OLLAMA_BASE_URL` (no mocks) |
+| `npm run doctor` (`-- --production`) | Deployment readiness checks with remediation; never prints secrets |
+| `npm run models` | Models installed on the Ollama server and whether the configured tags exist (never downloads) |
+| `npm run acceptance:ollama` | Real-model acceptance suite on an isolated synthetic database → `reports/` (`-- --mock` checks plumbing only) |
+| `npm run test:all` | Typecheck, Vitest and Playwright |
 
 ## Privacy
 

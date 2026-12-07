@@ -100,21 +100,82 @@ tests/e2e                  Playwright against the bundled production server
    stored** and the student keeps their draft. Per-conversation in-flight lock (409) and a daily per-student limit (429).
 6. **Rolling summary**: when more than 30 turns are unsummarised, older turns are summarised in the background.
 
-## 7. Assessment engine (`src/server/assessment/engine.ts`)
+## 7. Assessment engine (`src/server/assessment/`)
 
-Logically separate from the mentor. The mentor never calls it; a background loop on the server (every 30 s):
+The engine is logically separate from the mentor, which never calls it. A background worker on the server runs every
+`ASSESSMENT_INTERVAL_MS` (default 30 s; `ASSESSMENT_ENABLED=false` pauses it).
 
-* **discovers** conversations with at least `ASSESSMENT_TRIGGER_MESSAGES` new substantive student messages and creates an
-  idempotent `assessment_jobs` row;
-* **claims** one due job with a lease, sends the transcript slice to `OLLAMA_ASSESSMENT_MODEL` (temperature 0, JSON schema),
-  validates it (Zod; `rubricLevel` null exactly when evidence is insufficient; "sufficient" must cite a real student message),
-  and writes `learning_assessments` + `assessment_evidence` atomically;
-* retries invalid output with exponential backoff up to `max_attempts` (then `dead`); model server outages **defer** the job
-  without consuming attempts; skips ticks while students are waiting for the model.
+**Rubric** (`rubric.ts`, version `cobot-rubric-2026.1`). It has eight dimensions:
 
-Assessment tables are read only through `src/server/data/assessment.ts`, which requires a `StaffStudentAccess` capability that
-only the policy layer can mint. Tests assert that student routes and the mentor never import assessment code or tables, and
-that no student endpoint returns telemetry.
+* conceptual understanding;
+* problem decomposition;
+* technical reasoning;
+* independent thinking;
+* debugging methodology;
+* knowledge retention;
+* adaptability;
+* reflection.
+
+Each dimension has four levels (Beginning, Developing, Proficient, Advanced) with written descriptors. Rubrics are
+versioned. Every record stores its rubric version, so old records stay interpretable after the rubric changes.
+
+**Triggers.** Discovery is pull-based and idempotent (one job per conversation and message range):
+
+* a batch of `ASSESSMENT_TRIGGER_MESSAGES` (default 6) new substantive student messages;
+* a milestone completed since the last job, once `ASSESSMENT_MILESTONE_MIN_MESSAGES` (default 2) new messages exist.
+
+**Durable queue** (`assessment_jobs`):
+
+* An atomic `UPDATE … RETURNING` claims a job with a lease, so two workers never take the same job.
+* Results are written only while the lease is still held.
+* At startup, jobs left `running` by a crash are returned to `pending` (`recoverInterruptedJobs`).
+* Invalid output retries with exponential backoff (2^attempts minutes, at most 60) up to `ASSESSMENT_MAX_ATTEMPTS`, then the
+  job becomes `dead`. HOD → Command → "Assessment processing" lists failed and dead jobs and can re-queue them (audited).
+* Outages (no model configured, unreachable, model missing) defer a job without using an attempt. So does a busy model
+  server, or a request cancelled because a student needed the model.
+* Shutdown stops the timer and waits for the job in flight.
+
+**Shared model capacity.** The engine uses the same Ollama gate as the mentor, at background priority:
+
+* a background request never waits in the queue;
+* a background request is cancelled (and deferred) when a student would otherwise have to wait.
+
+So mentoring always comes first.
+
+**Validation.** The transcript slice goes to the model inside a random boundary marker, with untrusted-data framing.
+
+* Messages flagged as injection or evaluation probes are withheld.
+* Manipulative messages cannot be cited.
+* Mentor text is context only.
+
+The model output (temperature 0, JSON schema) is validated with Zod:
+
+* every cited message must be a student message of this student and project in this batch, re-checked in the database;
+* `insufficient` is a separate state, never a low level;
+* omitted dimensions are recorded as insufficient;
+* each rationale is at most 600 characters.
+
+**Stored per dimension:** student, project, dimension, rubric version, level or insufficient, rationale, confidence, cited
+message ids, model name and timestamp (`learning_assessments` + `assessment_evidence`, one transaction).
+
+**Staff views.** These are built only from persisted records:
+
+* the faculty "Students who may need guidance" list. Its rules are explicit and shown in the UI: a low level in the last
+  two confident records, a decline, or repeated insufficient evidence;
+* per-student learning trajectories, with a drawer that shows the rationale, rubric and cited messages for each record;
+* HOD department level distributions and monthly medians with sample sizes;
+* the faculty drill-down, project lifecycle and queue health.
+
+There is no composite score and no ranking of students. Synthetic demo records (model `synthetic-demo-fixture`) are labelled
+in the UI.
+
+**Isolation.** Assessment tables are read only through `src/server/data/assessment.ts`. It requires a `StaffStudentAccess`
+or `StaffScope` capability, and only the policy layer can mint one (HOD: department; faculty: own students). Tests check
+three things:
+
+* student routes and the mentor never import assessment code or tables;
+* no student endpoint returns telemetry;
+* staff out of scope get 404.
 
 ## 8. Phase plan
 
@@ -123,7 +184,9 @@ that no student endpoint returns telemetry.
 | 1 | Auth, sessions, CSRF, RBAC, rate limiting, audit, role layouts, assignments, problem statements, design system | Done (preserved) |
 | Transition | Cloudflare → Node.js + SQLite + Ollama; Argon2id; verified data import | Done |
 | 2 | Text mentorship: conversations, guardrails, memory, decisions, milestones, staff transcripts, assessment engine | Done (mock-tested; real inference pending a model on the Ollama host) |
-| 3 | Learning analytics views for faculty/HOD from persisted assessments | Next |
-| 4 | Hardening, load drills on the workstation, deployment with approval | Later |
+| 3 | Versioned rubric, durable assessment queue, faculty/HOD learning analytics from persisted records | Done (mock-tested; real-model quality pending the acceptance suite on the workstation) |
+| 4 | Security audit and hardening | Done (see SECURITY.md) |
+| 5 | Deployment readiness: native systemd installer, Docker Compose, doctor, model discovery, real-model acceptance suite, backup/restore drills | Prepared; **not yet run on Linux** |
+| 6 | Workstation deployment with approval; real-model acceptance; voice later | Next |
 
 Voice is out of scope; the mentor takes and returns text turns, so voice can be added later as an input/output adapter.

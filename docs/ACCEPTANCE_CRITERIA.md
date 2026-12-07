@@ -36,8 +36,36 @@ Checked = verified by automated tests or a recorded manual check on the developm
 - [x] Real Ollama API compatibility (version, tags, missing-model handling) checked against Ollama 0.34.2 on the laptop.
 - [ ] **Real inference** against an installed model (`npm run smoke:ollama`) — pending a model on the Ollama host.
 
-## Phase 3 — learning intelligence
-- [ ] Faculty/HOD learning analytics views derived only from persisted assessments.
+## Phase 3 — learning intelligence (mock-validated)
+- [x] Versioned 8-dimension rubric (`cobot-rubric-2026.1`); every record stores student, project, dimension, rubric version, level or insufficient evidence, rationale, confidence, cited messages, model and timestamp.
+- [x] Insufficient evidence is stored and shown separately from low proficiency; omitted dimensions are recorded as insufficient.
+- [x] Cited messages are re-verified to exist and belong to the student and project; flagged/manipulative messages cannot be cited; injection inside transcripts does not change the output contract.
+- [x] Durable queue: batch and milestone triggers, idempotent enqueue, atomic leased claim, lease-loss protection, crash recovery at start-up, exponential backoff, dead jobs visible to the HOD with audited re-queue, graceful stop.
+- [x] Mentoring has priority: background requests never queue and are pre-empted when a student would wait.
+- [x] Faculty guidance flags with explicit rules; per-student trajectories with an evidence drawer; HOD department distributions, monthly medians with n, faculty drill-down, project lifecycle and queue health. No composite score or ranking.
+- [x] Students never see telemetry (API, data layer, import boundaries and browser checked); out-of-scope staff get 404.
+- [x] Browser suite: a student conversation is assessed in the background by the worker and appears in the mentor's view.
+- [ ] Assessment quality and consistency with a **real** model (`npm run acceptance:ollama` on the workstation).
 
-## Phase 4 — readiness
-- [ ] Load drill on the workstation with the chosen models; deployment with approval.
+## Phase 4 — security audit
+- [x] Model URL: private addresses only, host-name allow-list with DNS check, redirects refused.
+- [x] Production start-up refuses weak/placeholder secrets, insecure origins, dev settings, non-loopback binds and demo accounts.
+- [x] Mentor Markdown links restricted to http(s)/mailto with `noopener noreferrer`.
+- [x] `npm audit --omit=dev`: 0 vulnerabilities.
+- [ ] `.dev.vars` / `.wrangler/` cleanup — awaiting the owner's approval (see SECURITY.md).
+
+## Phase 5 — deployment readiness (prepared, not run on Linux)
+- [x] `npm run doctor` (`--production`) with PASS/WARN/FAIL/SKIPPED and remediation, never printing secrets (tested).
+- [x] `npm run models` lists installed models and never pulls (tested).
+- [x] `/api/meta/ready` returns 503 while migrations are pending (tested).
+- [x] Backup → damage → restore acceptance on isolated databases: all tables identical, migration ledger intact, passwords verify, pending jobs processed afterwards, corrupt files refused (tested).
+- [x] `npm run acceptance:ollama -- --mock` produces a structured report (plumbing only, labelled as mock).
+- [x] Shell scripts pass `bash -n`.
+- [ ] `deploy/install.sh`, systemd units, backup timer, `update.sh`/`rollback.sh` executed on Ubuntu.
+- [ ] Docker Compose build and `deploy/container-smoke.sh` on Linux.
+- [ ] Graceful shutdown on SIGTERM verified on Linux.
+- [ ] `npm run acceptance:ollama` with the real models; load drill on the workstation.
+
+## Phase 6 — verification on the development laptop
+- [x] `npm run typecheck`, Vitest (160 tests) and Playwright (13 tests: all three roles, learning analytics, background assessment, unauthorized access) pass.
+- [x] `start-local.cmd` starts the app from the repository folder and reaches readiness on 127.0.0.1:8787.
