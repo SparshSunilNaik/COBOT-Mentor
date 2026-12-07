@@ -28,8 +28,8 @@ export const requestContext: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (isProduction(c.env) && (!c.env.SESSION_SECRET || c.env.SESSION_SECRET.length < 32)) {
     throw new ApiError('server_misconfigured', 'Server configuration is incomplete');
   }
-  const ip = c.req.header('cf-connecting-ip') ?? 'local';
-  c.set('ipHash', (await sha256Hex(`${c.env.SESSION_SECRET ?? 'cobot-dev-only'}|${ip}`)).slice(0, 32));
+  const ip = clientIp(c);
+  c.set('ipHash',(await sha256Hex(`${c.env.SESSION_SECRET ?? 'cobot-dev-only'}|${ip}`)).slice(0, 32));
   c.set('user', null);
   c.set('sessionId', null);
   c.set('csrfToken', null);
@@ -48,8 +48,23 @@ export const attachSession: MiddlewareHandler<AppEnv> = async (c, next) => {
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+/**
+ * Client address for rate limiting and audit hashing. The proxy-supplied X-Real-IP is only trusted when the operator
+ * says the app sits behind a local reverse proxy (TRUST_PROXY=true); otherwise the socket address is used.
+ */
+function clientIp(c: Parameters<MiddlewareHandler<AppEnv>>[0]): string {
+  if (c.env.TRUST_PROXY === 'true') {
+    const real = c.req.header('x-real-ip');
+    if (real) return real.trim();
+  }
+  return c.env.incoming?.socket.remoteAddress ?? 'local';
+}
+
 function allowedOrigins(c: Parameters<MiddlewareHandler<AppEnv>>[0]): Set<string> {
-  const origins = new Set<string>([new URL(c.req.url).origin]);
+  // Behind a TLS-terminating reverse proxy the app sees http://; PUBLIC_ORIGIN is what browsers actually send.
+  const origins = new Set<string>();
+  if (c.env.PUBLIC_ORIGIN) origins.add(c.env.PUBLIC_ORIGIN.replace(/\/$/, ''));
+  if (!isProduction(c.env)) origins.add(new URL(c.req.url).origin);
   if (!isProduction(c.env) && c.env.ALLOWED_DEV_ORIGINS) {
     for (const o of c.env.ALLOWED_DEV_ORIGINS.split(',')) if (o.trim()) origins.add(o.trim());
   }

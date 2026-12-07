@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Client, createHarness, loggedIn, problemInput, seedWorld, type Harness } from './harness';
+import { STATIC_SECURITY_HEADERS } from '../../src/server/site';
+import { productionProblems } from '../../src/server/config';
+import { seedDemo } from '../../src/server/db/seed';
+import { Client, createHarness, loggedIn, ORIGIN, problemInput, seedWorld, type Harness } from './harness';
 
 let h: Harness;
 let w: Awaited<ReturnType<typeof seedWorld>>;
@@ -80,9 +83,10 @@ describe('security headers and limits', () => {
   });
 
   it('static assets carry a strict CSP', () => {
-    const headers = readFileSync('public/_headers', 'utf8');
-    expect(headers).toContain("script-src 'self'");
-    expect(headers).toContain("frame-ancestors 'none'");
+    const csp = STATIC_SECURITY_HEADERS['Content-Security-Policy']!;
+    expect(csp).toContain("script-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toContain('unsafe-eval');
   });
 });
 
@@ -100,7 +104,7 @@ describe('production configuration', () => {
   });
 
   it('hides demo accounts and uses a __Host- cookie outside development', async () => {
-    const prod = await createHarness({ APP_ENV: 'production', SESSION_SECRET: 'p'.repeat(40) });
+    const prod = await createHarness({ APP_ENV: 'production', SESSION_SECRET: 'p'.repeat(40), PUBLIC_ORIGIN: ORIGIN });
     try {
       const world = await seedWorld(prod.db);
       expect((await new Client(prod).get('/meta/demo-accounts')).status).toBe(404);
@@ -112,17 +116,35 @@ describe('production configuration', () => {
     }
   });
 
-  it('keeps secrets out of version-controlled config', () => {
-    const config = readFileSync('wrangler.jsonc', 'utf8');
-    expect(config).not.toMatch(/GROQ_API_KEY|GEMINI_API_KEY|SESSION_SECRET/);
-    expect(config).toMatch(/"production"[\s\S]*"APP_ENV": "production"/);
-    const ignore = readFileSync('.gitignore', 'utf8');
-    expect(ignore).toMatch(/^\.dev\.vars$/m);
+  it('refuses to start in production with weak or unsafe configuration', () => {
+    expect(productionProblems({ APP_ENV: 'production' }).length).toBeGreaterThan(0);
+    expect(productionProblems({ APP_ENV: 'production', SESSION_SECRET: 'short', PUBLIC_ORIGIN: 'https://mentor.example.edu' }).join()).toMatch(/SESSION_SECRET/);
+    expect(productionProblems({ APP_ENV: 'production', SESSION_SECRET: 'x'.repeat(40), PUBLIC_ORIGIN: 'http://mentor.example.edu' }).join()).toMatch(/https/);
+    expect(
+      productionProblems({ APP_ENV: 'production', SESSION_SECRET: 'x'.repeat(40), PUBLIC_ORIGIN: 'https://mentor.example.edu', ALLOWED_DEV_ORIGINS: 'http://x' }).join(),
+    ).toMatch(/ALLOWED_DEV_ORIGINS/);
+    expect(productionProblems({ APP_ENV: 'production', SESSION_SECRET: 'x'.repeat(40), PUBLIC_ORIGIN: 'https://mentor.example.edu' })).toEqual([]);
+    expect(productionProblems({ APP_ENV: 'development' })).toEqual([]);
   });
 
-  it('never seeds demo accounts into remote databases', () => {
-    const seed = readFileSync('scripts/seed-local.mjs', 'utf8');
-    expect(seed).toContain("includes('remote')");
-    expect(seed).toContain('--local');
+  it('keeps secrets, local data and addresses out of version-controlled config', () => {
+    const example = readFileSync('.env.example', 'utf8');
+    expect(example).not.toMatch(/GROQ|GEMINI|CLOUDFLARE|WORKERS_AI/i);
+    expect(example).toMatch(/^SESSION_SECRET=$/m);
+    expect(example).toMatch(/^OLLAMA_BASE_URL=http:\/\/127\.0\.0\.1:11434$/m);
+    const ignore = readFileSync('.gitignore', 'utf8');
+    expect(ignore).toMatch(/^\.env$/m);
+    expect(ignore).toMatch(/^data\/$/m);
+  });
+
+  it('never seeds demo accounts into a production database', async () => {
+    const prod = await createHarness({ APP_ENV: 'production' });
+    try {
+      await expect(seedDemo(prod.db, { appEnv: 'production' })).rejects.toThrow(/production/);
+      const n = prod.db.handle.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number };
+      expect(n.n).toBe(0);
+    } finally {
+      await prod.dispose();
+    }
   });
 });

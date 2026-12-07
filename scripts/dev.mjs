@@ -1,15 +1,18 @@
-// Hot-reload development: Vite (http://localhost:5173) proxies /api to wrangler pages dev (http://localhost:8788).
+// Hot-reload development: Vite (http://localhost:5173) proxies /api to the Node server (http://127.0.0.1:8787),
+// which restarts on source changes (tsx watch).
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { PERSIST, ROOT, ensureDevVars, localUserCount, log, migrateLocal, run, start } from './lib.mjs';
+import { ROOT, cli, ensureEnvFile, log, run, start } from './lib.mjs';
 
-ensureDevVars();
-migrateLocal();
-if (localUserCount() === 0) run('node', ['scripts/seed-local.mjs']);
+ensureEnvFile();
+cli('migrate');
+cli('seed');
 if (!existsSync(path.join(ROOT, 'dist', 'index.html'))) run('npx', ['vite', 'build', '--logLevel', 'warn']);
 
-log('API runtime → http://localhost:8788   Web (hot reload) → http://localhost:5173');
-const api = start('npx', ['wrangler', 'pages', 'dev', 'dist', '--port', '8788', '--persist-to', PERSIST, '--show-interactive-dev-session=false'], 'api', 33);
+log('API → http://127.0.0.1:8787   Web (hot reload) → http://localhost:5173');
+const api = start('npx', ['tsx', 'watch', '--clear-screen=false', 'src/server/node.ts'], 'api', 33, {
+  ALLOWED_DEV_ORIGINS: 'http://localhost:5173,http://127.0.0.1:5173',
+});
 const web = start('npx', ['vite', '--port', '5173', '--strictPort'], 'web', 36);
 const stop = () => {
   api.kill();

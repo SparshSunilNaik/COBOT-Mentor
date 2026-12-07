@@ -1,6 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Context } from 'hono';
 import type { Db } from '../db/client';
+import type { Param, SqlDatabase } from '../db/sqlite';
 import {
   facultyStudentAssignments,
   problemStatements,
@@ -24,7 +25,7 @@ export function emptyStageCounts(): StageCounts {
   return Object.fromEntries(PROJECT_STAGE_ORDER.map((s) => [s, 0])) as StageCounts;
 }
 
-export async function stageDistributionForDepartment(d1: D1Database, departmentId: string) {
+export async function stageDistributionForDepartment(d1: SqlDatabase, departmentId: string) {
   const { results } = await d1
     .prepare(
       `SELECT p.stage AS stage, COUNT(*) AS n FROM projects p
@@ -38,7 +39,7 @@ export async function stageDistributionForDepartment(d1: D1Database, departmentI
   return counts;
 }
 
-export async function stageDistributionForFaculty(d1: D1Database, facultyId: string) {
+export async function stageDistributionForFaculty(d1: SqlDatabase, facultyId: string) {
   const { results } = await d1
     .prepare(
       `SELECT p.stage AS stage, COUNT(*) AS n FROM projects p
@@ -94,10 +95,10 @@ export async function createUser(
 
 /** Student list rows with their active mentor and project summary. */
 export async function listStudents(
-  d1: D1Database,
+  d1: SqlDatabase,
   opts: { departmentId: string; facultyId?: string; limit: number; afterName?: string; afterId?: string },
 ) {
-  const params: unknown[] = [opts.departmentId];
+  const params: Param[] = [opts.departmentId];
   let facultyFilter = '';
   if (opts.facultyId) {
     params.push(opts.facultyId);

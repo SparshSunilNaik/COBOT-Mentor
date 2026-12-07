@@ -2,13 +2,14 @@ import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { Db } from '../db/client';
+import type { SqlDatabase } from '../db/sqlite';
 import { sessions, users } from '../db/schema';
 import { isProduction, type AppEnv, type Env, type SessionUser } from '../env';
 import { randomToken, sha256Hex } from '../lib/crypto';
 
 export const IDLE_TIMEOUT_MS = 12 * 60 * 60 * 1000;
 export const ABSOLUTE_TIMEOUT_MS = 7 * 24 * 60 * 60 * 1000;
-/** Only refresh last_seen/expiry when this much time has passed, to conserve D1 writes. */
+/** Only refresh last_seen/expiry when this much time has passed, to limit database writes. */
 const TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
 export function sessionCookieName(env: Env) {
@@ -127,7 +128,7 @@ export async function revokeAllSessionsForUser(db: Db, userId: string) {
 }
 
 /** Bounded opportunistic cleanup of expired sessions. */
-export async function pruneExpiredSessions(d1: D1Database) {
+export async function pruneExpiredSessions(d1: SqlDatabase) {
   await d1
     .prepare('DELETE FROM sessions WHERE id IN (SELECT id FROM sessions WHERE absolute_expires_at < ?1 LIMIT 50)')
     .bind(Date.now())

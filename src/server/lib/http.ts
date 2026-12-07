@@ -86,14 +86,14 @@ export function studentJson<T>(c: Context, payload: T) {
   return c.json(payload as object);
 }
 
-/** Best-effort background work. Never used for anything that must complete (see durable assessment jobs). */
-export function runInBackground(c: Context, promise: Promise<unknown>) {
-  const guarded = promise.catch(() => undefined);
-  try {
-    c.executionCtx.waitUntil(guarded);
-  } catch {
-    // No ExecutionContext (e.g. unit tests): the promise still runs.
-  }
+/**
+ * Best-effort background work on the long-running Node server (the promise keeps running after the response).
+ * Never used for anything that must complete: durable work goes through the assessment_jobs table.
+ */
+export function runInBackground(_c: Context, promise: Promise<unknown>) {
+  promise.catch((err: unknown) => {
+    console.error(JSON.stringify({ level: 'warn', msg: 'background task failed', error: err instanceof Error ? err.message : String(err) }));
+  });
 }
 
 export const parseJsonArray =(value: string | null | undefined): string[] => {

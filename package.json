@@ -3,31 +3,38 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "COBOT Mentor - AI academic project mentorship platform (Cloudflare Pages + D1)",
+  "description": "COBOT Mentor - academic project mentorship platform (Node.js + SQLite + self-hosted Ollama)",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:web": "vite",
-    "dev:api": "wrangler pages dev dist --port 8788 --persist-to .wrangler/state --live-reload=false",
-    "build": "npm run typecheck && vite build",
-    "build:web": "vite build",
+    "dev:api": "tsx watch src/server/node.ts",
     "local": "node scripts/local.mjs",
-    "preview:cf": "npm run build:web && wrangler pages dev dist --port 8788 --persist-to .wrangler/state",
+    "start": "node --enable-source-maps dist-server/server.mjs",
+    "build": "npm run typecheck && vite build && node scripts/build-server.mjs",
+    "build:web": "vite build",
+    "build:server": "node scripts/build-server.mjs",
     "db:generate": "drizzle-kit generate",
-    "db:migrate:local": "wrangler d1 migrations apply cobot-db --local --persist-to .wrangler/state",
-    "db:seed:local": "node scripts/seed-local.mjs",
-    "db:reset:local": "node scripts/reset-local.mjs",
+    "db:migrate": "tsx src/server/cli.ts migrate",
+    "db:verify": "tsx src/server/cli.ts verify",
+    "db:backup": "tsx src/server/cli.ts backup",
+    "db:restore": "tsx src/server/cli.ts restore",
+    "db:import-d1": "tsx src/server/cli.ts import-d1",
+    "db:seed": "tsx src/server/cli.ts seed",
+    "db:reset": "node scripts/reset-local.mjs",
+    "create-hod": "tsx src/server/cli.ts create-hod",
     "typecheck": "tsc -p tsconfig.web.json && tsc -p tsconfig.server.json && tsc -p tsconfig.tooling.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "bench:auth": "node scripts/bench-pbkdf2.mjs",
+    "smoke:ollama": "tsx scripts/smoke-ollama.ts",
     "test:all": "npm run typecheck && npm run test && npm run test:e2e"
   },
   "dependencies": {
     "@fontsource-variable/saira": "^5.3.0",
+    "@hono/node-server": "^2.1.11",
     "@react-three/fiber": "^9.8.2",
     "@tanstack/react-query": "^5.108.5",
     "dompurify": "^3.5.1",
@@ -43,7 +50,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261203.1",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.11",
@@ -52,16 +58,16 @@
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.1",
     "drizzle-kit": "^0.31.11",
+    "esbuild": "^0.28.2",
     "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
-    "vitest": "^5.1.2",
-    "wrangler": "^4.171.0"
+    "vitest": "^5.1.2"
   },
   "allowScripts": {
     "esbuild@0.18.20": true,
     "esbuild@0.25.12": true,
-    "esbuild@0.28.2": true,
-    "workerd@1.20261201.1": true
+    "esbuild@0.28.2": true
   }
 }

@@ -1,26 +1,23 @@
 import type { Role } from '../shared/roles';
+import type { OllamaClient } from './ai/ollama';
+import type { SqlDatabase } from './db/sqlite';
 
-/** Bindings and variables available to the Pages Function (see wrangler.jsonc and .dev.vars). */
+/** Runtime environment handed to every request (see config.ts for how it is built from process.env). */
 export interface Env {
-  DB: D1Database;
-  AI?: Ai;
-  APP_ENV: 'development' | 'test' | 'preview' | 'production';
-  SESSION_SECRET?: string;
-  ALLOWED_DEV_ORIGINS?: string;
-  GROQ_API_KEY?: string;
-  GEMINI_API_KEY?: string;
-  AI_PROVIDER_ORDER?: string;
-  AI_APPROVED_PROVIDERS?: string;
-  AI_WORKERS_ENABLED?: string;
-  AI_MENTOR_MODEL_GROQ?: string;
-  AI_ASSESSMENT_MODEL_GROQ?: string;
-  AI_MENTOR_MODEL_WORKERS?: string;
-  AI_ASSESSMENT_MODEL_WORKERS?: string;
-  AI_MENTOR_MODEL_GEMINI?: string;
-  AI_ASSESSMENT_MODEL_GEMINI?: string;
-  AI_DAILY_TOKEN_BUDGET_MENTOR?: string;
-  AI_DAILY_TOKEN_BUDGET_ASSESSMENT?: string;
-  ASSESSMENT_TRIGGER_MESSAGES?: string;
+  DB: SqlDatabase;
+  AI: OllamaClient;
+  APP_ENV: 'development' | 'test' | 'production';
+  SESSION_SECRET?: string | undefined;
+  /** Browser-facing origin in production, e.g. https://cobot.example.edu (required behind a reverse proxy). */
+  PUBLIC_ORIGIN?: string | undefined;
+  ALLOWED_DEV_ORIGINS?: string | undefined;
+  /** Trust X-Real-IP from the local reverse proxy. Only enable when the app listens on loopback behind the proxy. */
+  TRUST_PROXY?: string | undefined;
+  MENTOR_DAILY_TURNS_PER_STUDENT?: string | undefined;
+  ASSESSMENT_TRIGGER_MESSAGES?: string | undefined;
+  /** Set by the Node HTTP adapter. */
+  /** The Node request (for the socket's remote address); absent in tests. */
+  incoming?: { socket: { remoteAddress?: string | undefined } };
 }
 
 export interface SessionUser {
@@ -42,4 +39,4 @@ export interface AppVariables {
 
 export type AppEnv = { Bindings: Env; Variables: AppVariables };
 
-export const isProduction = (env: Env) => env.APP_ENV === 'production' || env.APP_ENV === 'preview';
+export const isProduction = (env: Pick<Env, 'APP_ENV'>) => env.APP_ENV === 'production';

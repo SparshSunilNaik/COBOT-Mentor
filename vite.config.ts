@@ -7,8 +7,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // API runs in the real Workers runtime via `wrangler pages dev` (scripts/dev.mjs).
-      '/api': { target: 'http://localhost:8788', changeOrigin: false },
+      // API: the Node server started by scripts/dev.mjs (tsx watch).
+      '/api': { target: 'http://127.0.0.1:8787', changeOrigin: false },
     },
   },
   build: {

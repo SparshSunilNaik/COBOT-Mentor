@@ -1,53 +1,52 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { getPlatformProxy } from 'wrangler';
+import { OllamaClient, ollamaConfigFromEnv } from '../../src/server/ai/ollama';
 import { createApp } from '../../src/server/app';
+import { migrate } from '../../src/server/db/migrate';
+import { SqlDatabase } from '../../src/server/db/sqlite';
 import type { Env } from '../../src/server/env';
-import { hashPassword } from '../../src/server/security/password';
+import { __setArgon2ParamsForTests, hashPassword } from '../../src/server/security/password';
 
 /**
- * Test harness: a real local D1 database (workerd, via Wrangler's platform proxy) in a throwaway directory,
- * with all migrations applied, and a fetch helper that keeps a cookie jar per simulated browser.
+ * Test harness: a real SQLite database file (node:sqlite through the same adapter the server uses) in a throwaway
+ * directory, all migrations applied, and a fetch helper that keeps a cookie jar per simulated browser.
+ * Ollama is never real here: tests point OLLAMA_BASE_URL at a deterministic mock server (tests/api/mock-ollama.ts).
  */
+
+// Fast Argon2id parameters for tests only; the server always uses the production parameters.
+__setArgon2ParamsForTests({ memory: 8192, passes: 1, parallelism: 1, tagLength: 32 });
 
 export const ORIGIN = 'http://localhost';
 export const PASSWORD = 'test-password-1234';
 
 export interface Harness {
   env: Env;
-  db: D1Database;
+  db: SqlDatabase;
   app: ReturnType<typeof createApp>;
-  ctx: ExecutionContext;
   dispose: () => Promise<void>;
 }
 
-export async function createHarness(overrides: Partial<Env> = {}): Promise<Harness> {
+export async function createHarness(overrides: Partial<Env> = {}, aiEnv: Record<string, string> = {}): Promise<Harness> {
   const dir = mkdtempSync(path.join(tmpdir(), 'cobot-test-'));
-  const proxy = await getPlatformProxy<Env>({ configPath: 'wrangler.jsonc', persist: { path: dir }, envFiles: [] });
-  const db = proxy.env.DB;
-  await applyMigrations(db);
-  const env = { ...proxy.env, APP_ENV: 'test', SESSION_SECRET: 'test-session-secret-0123456789abcdef', ...overrides } as Env;
+  const db = new SqlDatabase(path.join(dir, 'test.db'));
+  migrate(db);
+  const env = {
+    DB: db,
+    AI: new OllamaClient(ollamaConfigFromEnv({ OLLAMA_MAX_RETRIES: '0', ...aiEnv })),
+    APP_ENV: 'test',
+    SESSION_SECRET: 'test-session-secret-0123456789abcdef',
+    ...overrides,
+  } as Env;
   return {
     env,
     db,
     app: createApp(),
-    ctx: proxy.ctx as unknown as ExecutionContext,
     dispose: async () => {
-      await proxy.dispose();
+      db.close();
       rmSync(dir, { recursive: true, force: true });
     },
   };
-}
-
-async function applyMigrations(db: D1Database) {
-  const files = readdirSync('migrations').filter((f) => f.endsWith('.sql')).sort();
-  for (const file of files) {
-    const sql = readFileSync(path.join('migrations', file), 'utf8');
-    for (const stmt of sql.split('--> statement-breakpoint').map((s) => s.trim()).filter(Boolean)) {
-      await db.prepare(stmt).run();
-    }
-  }
 }
 
 /* ------------------------------- Fixtures ------------------------------- */
@@ -58,13 +57,13 @@ async function passwordHash() {
   return hashCache;
 }
 
-export async function insertDepartment(db: D1Database, code: string) {
+export async function insertDepartment(db: SqlDatabase, code: string) {
   const id = crypto.randomUUID();
   await db.prepare('INSERT INTO departments (id, code, name, created_at) VALUES (?1, ?2, ?3, ?4)').bind(id, code, `Dept ${code}`, Date.now()).run();
   return id;
 }
 
-export async function insertUser(db: D1Database, departmentId: string, role: 'hod' | 'faculty' | 'student', key: string) {
+export async function insertUser(db: SqlDatabase, departmentId: string, role: 'hod' | 'faculty' | 'student', key: string) {
   const id = crypto.randomUUID();
   const now = Date.now();
   await db
@@ -77,7 +76,7 @@ export async function insertUser(db: D1Database, departmentId: string, role: 'ho
   return { id, email: `${key}@test.local` };
 }
 
-export async function linkMentor(db: D1Database, departmentId: string, facultyId: string, studentId: string, hodId: string) {
+export async function linkMentor(db: SqlDatabase, departmentId: string, facultyId: string, studentId: string, hodId: string) {
   await db
     .prepare(
       `INSERT INTO faculty_student_assignments (id, department_id, faculty_id, student_id, status, assigned_by, created_at)
@@ -88,7 +87,7 @@ export async function linkMentor(db: D1Database, departmentId: string, facultyId
 }
 
 /** Standard world: dept A with HOD, faculty F1 (students S1, S2), faculty F2 (student S3); dept B with its own HOD and student. */
-export async function seedWorld(db: D1Database) {
+export async function seedWorld(db: SqlDatabase) {
   const deptA = await insertDepartment(db, 'A');
   const deptB = await insertDepartment(db, 'B');
   const hod = await insertUser(db, deptA, 'hod', 'hod');
@@ -138,7 +137,6 @@ export class Client {
     const res = await this.h.app.fetch(
       new Request(`${ORIGIN}/api${pathName}`, { method, headers, body: body === undefined ? null : JSON.stringify(body) }),
       this.h.env,
-      this.h.ctx,
     );
     const setCookie = res.headers.get('set-cookie');
     if (setCookie) {

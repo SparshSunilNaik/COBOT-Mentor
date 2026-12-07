@@ -1,3 +1,4 @@
+import type { SqlDatabase } from '../db/sqlite';
 import { ApiError } from '../lib/http';
 
 export interface RateLimitRule {
@@ -14,10 +15,10 @@ export const RULES = {
 } satisfies Record<string, RateLimitRule>;
 
 /**
- * Fixed-window counter in D1: one upsert per hit, atomic in SQLite.
+ * Fixed-window counter in SQLite: one upsert per hit, atomic in SQLite.
  * Returns the remaining allowance; throws ApiError('rate_limited') when exceeded.
  */
-export async function hitRateLimit(d1: D1Database, rule: RateLimitRule, subject: string): Promise<number> {
+export async function hitRateLimit(d1: SqlDatabase, rule: RateLimitRule, subject: string): Promise<number> {
   const now = Date.now();
   const windowStart = now - (now % rule.windowMs);
   const key = `${rule.name}:${subject}`;
@@ -38,7 +39,7 @@ export async function hitRateLimit(d1: D1Database, rule: RateLimitRule, subject:
 }
 
 /** Bounded cleanup of stale windows (older than a day). */
-export async function pruneRateLimits(d1: D1Database) {
+export async function pruneRateLimits(d1: SqlDatabase) {
   await d1
     .prepare(
       'DELETE FROM rate_limits WHERE rowid IN (SELECT rowid FROM rate_limits WHERE window_start < ?1 LIMIT 100)',

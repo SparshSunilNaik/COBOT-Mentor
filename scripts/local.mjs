@@ -1,19 +1,24 @@
-// One command to run COBOT Mentor locally in the real Cloudflare runtime (workerd + local D1):
-//   npm run local          → http://localhost:8788
-// Steps: .dev.vars → migrations → seed (first run) → production build → wrangler pages dev.
+// One command to run COBOT Mentor locally (Windows, macOS, Linux):
+//   npm run local          → http://127.0.0.1:8787
+// Steps: .env → migrations (with a backup first when the database exists) → demo seed (first run only, never in
+// production) → web build → server bundle → start the same Node server that production runs.
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { PERSIST, ROOT, ensureDevVars, localUserCount, log, migrateLocal, run, start } from './lib.mjs';
+import { ROOT, cli, ensureEnvFile, log, run, start } from './lib.mjs';
 
 if (!existsSync(path.join(ROOT, 'node_modules'))) {
   log('Installing dependencies...');
   run('npm', ['install']);
 }
-ensureDevVars();
-migrateLocal();
-if (localUserCount() === 0) run('node', ['scripts/seed-local.mjs']);
-log('Building the web app...');
+ensureEnvFile();
+cli('migrate');
+cli('seed');
+log('Building the web app and server...');
 run('npx', ['vite', 'build', '--logLevel', 'warn']);
-log('Starting Cloudflare Pages runtime at http://localhost:8788  (Ctrl+C to stop)');
-const child = start('npx', ['wrangler', 'pages', 'dev', 'dist', '--port', '8788', '--persist-to', PERSIST, '--show-interactive-dev-session=false'], 'pages', 33);
+run('node', ['scripts/build-server.mjs']);
+log('Starting COBOT Mentor at http://127.0.0.1:8787  (Ctrl+C to stop)');
+const child = start('node', ['--enable-source-maps', 'dist-server/server.mjs'], 'server', 33);
+const stop = () => child.kill('SIGINT');
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);
 child.on('exit', (code) => process.exit(code ?? 0));
