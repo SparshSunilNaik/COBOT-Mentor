@@ -1,0 +1,16 @@
+node_modules
+dist
+dist-server
+data
+.e2e
+.wrangler
+.env
+.env.*
+!.env.example
+.dev.vars
+.git
+coverage
+test-results
+playwright-report
+docs/screenshots
+*.log

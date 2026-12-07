@@ -1,0 +1,27 @@
+# Reverse proxy for COBOT Mentor (Caddy 2). Replace mentor.example.edu with the real host name.
+# Caddy obtains and renews certificates automatically when the name resolves publicly and ports 80/443 are reachable.
+# For a campus-only name, use the university certificate instead:  tls /etc/ssl/cobot/fullchain.pem /etc/ssl/cobot/privkey.pem
+mentor.example.edu {
+	encode zstd gzip
+
+	request_body {
+		max_size 1MB
+	}
+
+	reverse_proxy 127.0.0.1:8787 {
+		# Overwrite (never trust) any client-supplied value. COBOT reads it only when TRUST_PROXY=true.
+		header_up X-Real-IP {remote_host}
+		# Mentor replies can take up to OLLAMA_TIMEOUT_MS plus queue time.
+		transport http {
+			read_timeout 180s
+		}
+	}
+
+	log {
+		output file /var/log/caddy/cobot-access.log {
+			roll_size 20MiB
+			roll_keep 10
+		}
+		format json
+	}
+}

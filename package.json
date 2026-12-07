@@ -5,7 +5,7 @@
   "type": "module",
   "description": "COBOT Mentor - academic project mentorship platform (Node.js + SQLite + self-hosted Ollama)",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=24.7"
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",

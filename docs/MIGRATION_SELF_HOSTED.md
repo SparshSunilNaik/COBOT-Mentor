@@ -31,3 +31,13 @@ already runs Ollama. Cloudflare Pages/Workers/D1, Workers AI, Groq and Gemini ar
 
 * Data: the D1 source file is never written. The imported database is a copy; `cobot restore <backup>` restores any backup.
 * Code: Phase 1 on Cloudflare is commit `f981de3` (`git checkout f981de3`); its local data is untouched in `.wrangler/state`.
+
+## Result (2026-12-07)
+
+* Phase 1 suite: all original auth, RBAC, boundary, workflow and telemetry tests pass unchanged on the SQLite adapter.
+* `import-d1` of the existing local database: 19 application tables, identical row counts (users 9, departments 1,
+  faculty_student_assignments 5, problem_statements 3, project_assignments 3, projects 3, project_memory 3, decisions 2,
+  milestones 4, sessions 2, audit_logs 2, rate_limits 3, all others 0), `integrity_check = ok`, 0 foreign-key violations,
+  ledger seeded with `0000_init.sql`. Report written to `data/backups/import-report-*.json`.
+* A Phase 1 account (PBKDF2) logged in against a copy of the imported database and was upgraded to Argon2id.
+* Cloudflare files, dependencies and documentation were removed only after these checks.

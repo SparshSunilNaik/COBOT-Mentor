@@ -1,106 +1,129 @@
-# COBOT Mentor — Architecture (Phase 0)
+# COBOT Mentor — Architecture
 
-Status: Phase 0 baseline, verified against official documentation on 2026-12-06.
+Status: Phase 2 (text mentorship) on a self-hosted stack. Supersedes the Phase 0 Cloudflare design; the transition is
+recorded in [MIGRATION_SELF_HOSTED.md](MIGRATION_SELF_HOSTED.md).
 
-## 1. Goals and constraints
+## 1. Constraints
 
 | Constraint | Consequence |
 |---|---|
-| Zero infrastructure budget | Cloudflare Pages + Pages Functions + D1; Groq free API for inference; no paid models or fallbacks. |
-| Must run independently of the laptop | No local LLMs, no persistent Node server. Everything runs on the Workers runtime (`workerd`). |
-| Localhost-first for this stage | `wrangler pages dev` runs the real `workerd` runtime and a local SQLite-backed D1 under `.wrangler/state`. No Cloudflare login, remote bindings or provisioning. |
-| Workers Free: 10 ms CPU / request, 128 MB, 50 subrequests, 100k req/day | Short handlers, bounded queries (≤ 50 D1 queries per invocation), PBKDF2 cost measured, AI calls are network time (not CPU). |
-| D1 Free: 5M rows read / 100k rows written per day, 500 MB per DB | Indexed lookups only, paginated lists, batched assessments, counters instead of scans. |
+| Develop on Windows localhost; deploy to an Ubuntu university workstation that already runs Ollama | One cross-platform Node.js process; no cloud services, no platform-specific runtime. |
+| Inference only on the university's Ollama | Server-side Ollama client; the browser never sees the model server. Ollama has no authentication, so it is reached only over loopback or a private network (SSH tunnel during development). |
+| Small department scale (tens to a few hundred users) | SQLite (WAL) on local disk is sufficient and easy to back up; a single process serves API and static files. |
+| GPU/CPU shared with other workstation users | Bounded model concurrency and a bounded wait queue; context and output token limits on every request. |
 
 ## 2. Topology
 
 ```
-Browser (React SPA, same origin)
-   │  static assets (free, unlimited)          /api/*  (Pages Function, counts toward Workers quota)
-   ▼                                              ▼
-Cloudflare Pages ─────────────────────────► functions/api/[[route]].ts
-                                                │  app.fetch(request, env, ctx)
-                                                ▼
-                                       Hono app (src/server/app.ts)
-             ┌──────────────┬──────────────┬───────────────┬────────────────┐
-             ▼              ▼              ▼               ▼                ▼
-        security mw     auth/session    RBAC policy     route modules    AI gateway (Phase 2)
-        headers, CSRF   (D1 sessions)   + ownership     hod/faculty/     Groq (primary local)
-        rate limit                       checks          student          Workers AI (opt-in)
-                                                │                         Gemini (opt-in, policy gate)
-                                                ▼
-                                    Data-access layer (Drizzle → D1)
-                     student-safe repositories   │   staff-only assessment repository
+Browser (React SPA)
+   │ HTTPS
+   ▼
+Reverse proxy on the workstation (Caddy or nginx) ── TLS, request size limit, access log, X-Real-IP
+   │ http://127.0.0.1:8787  (loopback only)
+   ▼
+COBOT Node server (src/server/node.ts, @hono/node-server)
+   ├── static web app (dist/, security headers, SPA fallback)
+   └── /api  Hono app (src/server/app.ts)
+          security headers · body limit · session · CSRF (PUBLIC_ORIGIN) · rate limits · audit
+          ├── routes: auth, hod, faculty, student, meta
+          ├── access/policy.ts        role + ownership checks (404 outside scope)
+          ├── mentor/                 student-facing mentor engine (no assessment imports)
+          ├── assessment/engine.ts    staff-only assessment engine (background loop)
+          └── ai/ollama.ts            Ollama REST client: limits, timeouts, retries, concurrency
+                 │ http://127.0.0.1:11434 (or a private address / SSH tunnel)
+                 ▼
+             Ollama (existing on the workstation)
+   SQLite file data/cobot.db  (node:sqlite, WAL, foreign keys on)  ── backups in data/backups/
 ```
-
-### Why no `hono/cloudflare-pages` adapter
-Hono's documentation marks the `hono/cloudflare-pages` adapter as deprecated (removal in Hono v5). The Pages Function
-entry therefore calls `app.fetch(request, env, ctx)` directly. The Hono app itself is runtime-agnostic, so a later move to
-"Workers + static assets" (Cloudflare's current recommendation for new projects) only changes the entry file and config.
 
 ## 3. Repository layout
 
 ```
-functions/api/[[route]].ts   Pages Function entry → Hono
-src/server/                  Hono app, security, auth, RBAC, routes, data access
-  db/schema.ts               Drizzle schema (source of truth for migrations/)
-  security/                  password, sessions, CSRF, headers, rate limiting, audit
-  access/policy.ts           role + ownership checks (faculty→student, student→project)
-  routes/                    auth, hod, faculty, student, meta
-src/shared/                  Zod schemas and types shared by client and server
-src/web/                     React SPA (Vite, Tailwind v4, R3F, Motion, Recharts, React Router, TanStack Query)
-migrations/                  Version-controlled D1 SQL migrations (generated by drizzle-kit)
-scripts/                     Windows-friendly dev/seed/reset scripts (Node, no shell specifics)
-tests/api                    Vitest API tests against a real local D1 (workerd via Wrangler's platform proxy)
-tests/e2e                    Playwright tests against `wrangler pages dev` (the target runtime)
-docs/                        Architecture, database, security, free tier, design system, acceptance, deployment
+src/server/node.ts         HTTP server: config checks, migrations gate, static site, graceful shutdown
+src/server/cli.ts          Operations CLI: migrate, verify, backup, restore, import-d1, seed, reset, create-hod
+src/server/site.ts         Static files + security headers + JSON request logging
+src/server/app.ts          Hono API (unchanged from Phase 1 apart from new routes)
+src/server/db/             schema (Drizzle), D1-compatible SQLite adapter, migrator, maintenance, demo seed
+src/server/ai/ollama.ts    Ollama client
+src/server/mentor/         policy (classifier, system prompt, output checks), context builder, turn engine
+src/server/assessment/     job discovery, structured assessment, durable retries
+src/server/data/           directory, staff-only assessment repository, staff conversation access
+src/shared/                Zod schemas and types shared by client and server
+src/web/                   React SPA (Vite, Tailwind v4, R3F, Motion, Recharts, React Router, TanStack Query)
+migrations/                SQL migrations (drizzle-kit), applied by the CLI with a checksum ledger
+scripts/                   local, dev, reset, build-server, e2e-server, smoke-ollama
+deploy/                    Docker entrypoint, Caddy/nginx configs, systemd unit, backup/restore scripts
+tests/api                  Vitest: Phase 1 suite + database, Ollama adapter, mentor, guardrails, isolation
+tests/support              Deterministic mock Ollama (also used by e2e)
+tests/e2e                  Playwright against the bundled production server
 ```
 
-## 4. Local development model
+## 4. Runtime behaviour
 
-| Command | What runs |
+* **Startup** (`node.ts`): load `.env`; refuse to start in production without a 32+ character `SESSION_SECRET` and an `https`
+  `PUBLIC_ORIGIN`; refuse to start with unapplied migrations; log the Ollama state (never the URL to clients).
+* **Shutdown**: on SIGTERM/SIGINT stop accepting connections, let in-flight mentor turns finish for 15 s, then cancel them,
+  close the database, force-exit at 25 s. Docker's `stop_grace_period` is 30 s.
+* **Logs**: one JSON line per request (method, path, status, duration, request id) and per lifecycle event on stdout/stderr.
+  No message content, passwords or tokens are logged.
+
+## 5. Ollama client (`src/server/ai/ollama.ts`)
+
+| Concern | Behaviour |
 |---|---|
-| `npm run local` | One command: install check → migrations → seed (first run) → build → `wrangler pages dev` on http://localhost:8788 (single origin, real runtime). |
-| `npm run dev` | Hot-reload mode: Vite on http://localhost:5173 proxying `/api` to `wrangler pages dev` on :8788. |
-| `npm run db:reset:local` | Deletes local D1 state, re-applies migrations and seeds synthetic data. |
+| API | Official REST API: `GET /api/version`, `GET /api/tags`, `POST /api/chat` (`stream: true`, NDJSON). |
+| Configuration | `OLLAMA_BASE_URL`, `OLLAMA_MENTOR_MODEL`, `OLLAMA_ASSESSMENT_MODEL` and numeric limits (see `.env.example`), all clamped. |
+| Network guard | Base URL must be loopback, RFC 1918, CGNAT, IPv6 ULA/link-local, `localhost` or `host.docker.internal`; no credentials in the URL. Override only with `OLLAMA_ALLOW_NONLOCAL=true`. |
+| Discovery | `status()` combines version + installed tags → `ready`, `unconfigured`, `unreachable` or `model_missing`; cached 15 s. |
+| Limits | Every request sets `num_ctx` and `num_predict`; a 24,000-character hard output cap aborts runaway generations. |
+| Timeouts | Separate time-to-first-token (covers model load) and total timeouts. |
+| Retries | Only transient failures (unreachable, 5xx) and only before output was received; bounded with exponential backoff. |
+| Concurrency | Semaphore (`OLLAMA_MAX_CONCURRENCY`) with a bounded queue and queue timeout → `busy`. |
+| Cancellation | Client disconnect aborts the request; shutdown aborts all in-flight generations. |
+| Structured output | JSON schema passed as `format`; callers validate with Zod. Inline `<think>` blocks are stripped. |
+| Streaming | Used internally so limits can be enforced while generating. Replies are buffered and validated before anything reaches a student, so a reply that fails validation is never partially shown. |
+| Tools | Never sent. The mentor has no tools and cannot take actions. |
 
-Secrets for local inference live in `.dev.vars` (git-ignored); `.dev.vars.example` documents the keys.
+## 6. Mentor engine (`src/server/mentor/`)
 
-## 5. AI architecture (Phase 2 implementation, designed now)
+1. **Pre-screen** (`classifyRequest`): prompt-injection attempts and questions about how the student is evaluated get a fixed,
+   labelled *system notice* without calling the model. Requests for complete solutions get an extra steering instruction.
+2. **Context** (`buildMentorPrompt`): policy prompt with a per-request canary token, then the problem brief, stage, project
+   memory, decisions and milestones, the rolling summary, and as many recent turns as fit in
+   `num_ctx − num_predict − margin`. Everything people wrote is framed as data.
+3. **Generation**: mentor model, JSON schema `{reply, proposedDecisions[]}`, temperature 0.4.
+4. **Validation**: Zod shape; empty reply; canary or prompt leak; code volume (≤ 15 lines per block, ≤ 30 total); internal
+   evaluation terms. One retry with a specific reminder; a second failure stores a "withheld" system notice instead of the
+   reply. Invalid JSON twice → HTTP 502, nothing stored.
+5. **Persistence**: the student message and the reply (plus any new proposed decisions, deduplicated) are written in one
+   transaction. If the model server is unavailable, busy, missing the model, times out or the client cancels, **nothing is
+   stored** and the student keeps their draft. Per-conversation in-flight lock (409) and a daily per-student limit (429).
+6. **Rolling summary**: when more than 30 turns are unsummarised, older turns are summarised in the background.
 
-Provider-independent gateway in `src/server/ai/`:
+## 7. Assessment engine (`src/server/assessment/engine.ts`)
 
-```
-AiGateway.complete({ purpose: 'mentor' | 'assessment', messages, schema?, limits })
-  ├─ resolve chain: configured order filtered by (enabled ∧ credentials present ∧ data-policy approved)
-  ├─ budget check: ai_usage_daily (per provider, per purpose, per day) and per-user daily caps
-  ├─ adapter.call() with AbortSignal timeout, bounded retries (429/5xx, honours retry-after)
-  ├─ on quota/limit: next approved provider, else explicit QUOTA_EXHAUSTED error (never a fake answer)
-  ├─ output validation: Zod schema (assessment) / guardrail validator (mentor) before release
-  └─ usage row written (provider, model, tokens, latency, status)
-```
+Logically separate from the mentor. The mentor never calls it; a background loop on the server (every 30 s):
 
-| Provider | Local status | Notes (verified 2026-12-06) |
+* **discovers** conversations with at least `ASSESSMENT_TRIGGER_MESSAGES` new substantive student messages and creates an
+  idempotent `assessment_jobs` row;
+* **claims** one due job with a lease, sends the transcript slice to `OLLAMA_ASSESSMENT_MODEL` (temperature 0, JSON schema),
+  validates it (Zod; `rubricLevel` null exactly when evidence is insufficient; "sufficient" must cite a real student message),
+  and writes `learning_assessments` + `assessment_evidence` atomically;
+* retries invalid output with exponential backoff up to `max_attempts` (then `dead`); model server outages **defer** the job
+  without consuming attempts; skips ticks while students are waiting for the model.
+
+Assessment tables are read only through `src/server/data/assessment.ts`, which requires a `StaffStudentAccess` capability that
+only the policy layer can mint. Tests assert that student routes and the mentor never import assessment code or tables, and
+that no student endpoint returns telemetry.
+
+## 8. Phase plan
+
+| Phase | Scope | Status |
 |---|---|---|
-| Groq | **Primary** (key in `.dev.vars`) | OpenAI-compatible `/openai/v1/chat/completions`. Free-tier table shows `openai/gpt-oss-120b` / `gpt-oss-20b` at 30 RPM, 1K RPD, 8K TPM, 200K TPD. Strict JSON schema on gpt-oss models. Inputs/outputs not retained by default (≤30 days for abuse/reliability). Mentor: `openai/gpt-oss-120b`; assessment: `openai/gpt-oss-20b` (strict JSON). Models configurable via env. |
-| Workers AI | Opt-in | 10,000 neurons/day free. Local use always calls the Cloudflare account and **requires login and may incur charges**, so it is disabled locally unless `AI_WORKERS_ENABLED=true` and the binding is configured. Candidates: `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, `@cf/openai/gpt-oss-20b`, `@cf/qwen/qwen3-30b-a3b-fp8`. Some catalog models require a paid plan — never selected. |
-| Gemini | Opt-in, **policy gate** | Free-tier content is used to improve Google products. Disabled unless `AI_APPROVED_PROVIDERS` includes `gemini`, and must not receive real student data. Candidate: `gemini-3.5-flash-lite` / `gemini-2.5-flash-lite`. |
+| 1 | Auth, sessions, CSRF, RBAC, rate limiting, audit, role layouts, assignments, problem statements, design system | Done (preserved) |
+| Transition | Cloudflare → Node.js + SQLite + Ollama; Argon2id; verified data import | Done |
+| 2 | Text mentorship: conversations, guardrails, memory, decisions, milestones, staff transcripts, assessment engine | Done (mock-tested; real inference pending a model on the Ollama host) |
+| 3 | Learning analytics views for faculty/HOD from persisted assessments | Next |
+| 4 | Hardening, load drills on the workstation, deployment with approval | Later |
 
-Model IDs and quotas are configuration, re-verified at Phase 2 via each provider's model-list endpoint (no hardcoded quota assumptions).
-Voice (STT/TTS) is excluded; the mentor engine takes and returns text turns, so voice can be added later as an input/output adapter.
-
-## 6. Mentor and assessment separation
-
-* **Mentor engine** (student-facing): system instructions → request classifier → bounded context (rolling summary + last N turns + structured project memory) → model → response validator → persisted message. Responses are buffered and validated before release (no unvalidated streaming).
-* **Assessment engine** (staff-only): durable `assessment_jobs` created when the trigger fires (default: every 5 substantive student messages, or a milestone completion). Jobs are claimed with a lease (`locked_until`), processed idempotently (`idempotency_key`, `UNIQUE(job_id, dimension)`), retried with backoff up to `max_attempts`, and recovered by a sweep on subsequent requests (`ctx.waitUntil` is used opportunistically, never relied on).
-* Assessment data lives in separate tables accessed only through `src/server/data/assessment.ts`, which requires a staff authorization token produced by the policy layer. Student routes cannot construct that token, and a test asserts student route modules never import it.
-
-## 7. Implementation plan
-
-| Phase | Scope | Exit criteria |
-|---|---|---|
-| 0 | Architecture, schema, security matrix, free-tier feasibility, design system, acceptance criteria, deployment plan | Docs in `docs/` reviewed |
-| 1 | Project scaffold, migrations, auth, sessions, CSRF, RBAC, rate limiting, audit, role layouts, faculty–student assignments, problem statement create/assign, design system + intelligence core v1 | Typecheck, Vitest and Playwright pass under `wrangler pages dev`; screenshots of three roles |
-| 2 | AI gateway, Groq/Workers AI/Gemini adapters, conversations, guardrails, project memory + decisions workflow, full student workspace | Guardrail and provider-failure tests with deterministic fixtures; live smoke test (manual, key-gated) |
-| 3 | Rubrics, assessment jobs, evidence, faculty and HOD analytics, telemetry isolation tests | Leakage tests pass; analytics derived only from persisted rows |
-| 4 | Polish, security/regression suites, quota/provider failure drills, deployment config and smoke tests | Local approval gate before any deployment |
+Voice is out of scope; the mentor takes and returns text turns, so voice can be added later as an input/output adapter.

@@ -1,0 +1,35 @@
+# Alternative to Docker: run the bundled server directly under systemd.
+#   sudo useradd --system --home /opt/cobot-mentor --shell /usr/sbin/nologin cobot
+#   (as cobot, in /opt/cobot-mentor) npm ci && npm run build && npm run db:migrate
+#   sudo cp deploy/cobot-mentor.service /etc/systemd/system/ && sudo systemctl enable --now cobot-mentor
+[Unit]
+Description=COBOT Mentor
+After=network-online.target ollama.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cobot
+Group=cobot
+WorkingDirectory=/opt/cobot-mentor
+EnvironmentFile=/opt/cobot-mentor/.env
+Environment=APP_ENV=production HOST=127.0.0.1 PORT=8787 TRUST_PROXY=true NODE_ENV=production
+ExecStartPre=/usr/bin/node dist-server/cli.mjs migrate
+ExecStart=/usr/bin/node --enable-source-maps dist-server/server.mjs
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/opt/cobot-mentor/data
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

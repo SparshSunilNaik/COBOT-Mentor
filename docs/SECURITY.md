@@ -4,19 +4,31 @@
 
 | Control | Implementation |
 |---|---|
-| Password hashing | PBKDF2-HMAC-SHA256 via Web Crypto (native in `workerd`), 16-byte random salt, **100,000 iterations (provisional — see decision below)**, constant-time comparison, versioned format `pbkdf2-sha256$<iter>$<salt>$<hash>` with automatic rehash on login so the cost can be raised. Unknown users still run a dummy derivation to avoid user enumeration by timing. |
-| Sessions | 256-bit random token in cookie; only its SHA-256 is stored. Idle timeout 12 h, absolute 7 days, server-side revocation (logout, logout-all, user disabled). |
+| Password hashing | **Argon2id** via Node's built-in `crypto.argon2` (OpenSSL 3.5), m = 64 MiB, t = 3, p = 1, 16-byte salt, PHC string format. Meets the OWASP baseline (≥ 19 MiB, t ≥ 2); ~25 ms per hash on the development laptop. Phase 1 `pbkdf2-sha256$…` hashes still verify (constant-time) and are re-hashed with Argon2id on the next successful login. Malformed or weakened parameters are rejected. Unknown users run a dummy hash to avoid timing-based user enumeration. |
+| Sessions | 256-bit random token in a cookie; only its SHA-256 is stored. Idle timeout 12 h, absolute 7 days, server-side revocation (logout, logout-all, user disabled). |
 | Cookies | `HttpOnly; Secure; SameSite=Strict; Path=/`; `__Host-` prefix in production. |
-| CSRF | Synchronizer token per session returned by `/api/auth/session`, required in `X-CSRF-Token` for every non-GET request, plus `Origin` must match the request host. |
-| Authorization | Role gate per route group (`/api/hod`, `/api/faculty`, `/api/student`) **and** resource ownership checks in `access/policy.ts` (faculty→active assignment; student→own project). Failures return 404 for resources outside scope (no existence leaks). |
-| Telemetry isolation | Student endpoints use only student-safe repositories; assessment repository requires a staff capability; automated leak tests scan student responses for assessment fields. |
-| Input validation | Zod on every body/query/param; length limits on all text. |
-| Rate limiting | D1 fixed-window counters: login per IP and per email, mutation endpoints per user, AI endpoints per user (Phase 2). |
-| Headers | CSP (`default-src 'self'`, no inline script), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Permissions-Policy`, HSTS in production. API responses `Cache-Control: no-store`. Static headers via `public/_headers`. |
-| Stored XSS | React escapes by default; Markdown from the model/students is rendered with `marked` then sanitized with DOMPurify (allow-list, no raw HTML, no `javascript:` URLs). |
-| Audit | `audit_logs` for login success/failure, logout, user creation, assignments, problem publication/assignment, conversation inspection (Phase 2), assessment views. IPs stored as salted hashes. |
-| Secrets | `.dev.vars` (git-ignored) locally; Cloudflare secrets in production. No secrets in `wrangler.jsonc`. |
-| Demo data | Synthetic only; seeding refuses non-local targets; production requires creating the first HOD via a one-time bootstrap secret. |
+| CSRF | Synchronizer token per session (`X-CSRF-Token` on every non-GET request) **and** an `Origin` check. In production the only accepted origin is `PUBLIC_ORIGIN` (the https URL users open), so it works behind a TLS-terminating proxy without trusting forwarded headers. |
+| Authorization | Role gate per route group and resource ownership checks in `access/policy.ts`. Out-of-scope resources return 404. Mentor, conversation, decision and milestone endpoints check that the project belongs to the student. |
+| Telemetry isolation | Student routes and the mentor engine never import assessment code or tables (tested); the assessment repository requires a staff capability; `studentJson()` rejects telemetry field names at runtime; leak tests scan every student endpoint after real assessment rows exist. |
+| Input validation | Zod on every body and query; length limits on all text (mentor messages ≤ 4,000 characters, request bodies ≤ 64 KB). |
+| Rate limiting | SQLite fixed-window counters: login per IP and per email, mutations per user; daily mentor-turn limit per student; bounded model concurrency/queue. |
+| Client IP | Socket address; `X-Real-IP` only when `TRUST_PROXY=true` (set by the proxy on the same host, which overwrites any client value). Stored only as salted hashes. |
+| Headers | API: CSP `default-src 'none'`, `no-store`. Web app (served by the Node server): CSP `default-src 'self'` with no inline script, `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Permissions-Policy`, HSTS in production. |
+| Stored XSS | React escapes by default; mentor Markdown is rendered with `marked` and sanitised with DOMPurify (no raw HTML, images, forms, styles or `javascript:` URLs). |
+| Audit | `audit_logs` for login success/failure, logout, user creation, assignments, problem publication/assignment, **conversation inspection** (every staff transcript read), student and assessment views. |
+| Secrets | `.env` (git-ignored, created locally with a random `SESSION_SECRET`); `.env.example` holds no secrets. No default production credentials: the first HOD is created with `create-hod` and a password supplied at that moment. |
+| Demo data | Synthetic only; seeding and reset are refused when `APP_ENV=production`; the demo-account listing endpoint is development-only. |
+
+## Model server (Ollama) controls
+
+| Risk | Control |
+|---|---|
+| Ollama has no authentication | Bind Ollama to `127.0.0.1` on the workstation and block 11434 in the firewall (see DEPLOYMENT.md). COBOT refuses non-private `OLLAMA_BASE_URL` values unless explicitly overridden. During development use an SSH tunnel. |
+| Exposure to the browser | The browser only talks to COBOT. Students see `available/busy/offline`; the HOD sees state, version and model names. No endpoint returns the model server address. |
+| Prompt injection | Deterministic pre-screen (no model call for injection attempts); untrusted-data framing in the prompt; canary token; output checks; no tools. |
+| Solution dumping | Steering instruction for solution requests; code-volume limits enforced on output; violating replies are withheld, not shown. |
+| Fabricated answers | When the model is unavailable/invalid, the API returns an error and stores nothing; the UI says COBOT is offline. Notices from guardrails are labelled system messages. |
+| Resource exhaustion | `num_ctx`, `num_predict`, output cap, timeouts, concurrency and queue limits; daily per-student limit; assessment work yields to waiting students. |
 
 ## Role × resource matrix
 
@@ -28,29 +40,14 @@
 | Create / edit problem statements | ✅ (read all in dept) | ✅ own | ❌ |
 | Assign problem to student | ✅ | ✅ only to own active students | ❌ |
 | View project progress | ✅ dept | ✅ own students | ✅ own project (no telemetry) |
-| Read conversations | ✅ dept (audited) | ✅ own students (audited) | ✅ own |
+| Read conversations | ✅ dept (every read audited) | ✅ own students (every read audited) | ✅ own |
 | Learning assessments, evidence, curves | ✅ dept | ✅ own students | ❌ **never (API-enforced)** |
-| Project memory, decisions, milestones | read | read | read/write own |
+| Project memory, decisions, milestones, stage | read | read | read/write own |
+| Mentor model server status | ✅ (no address) | ❌ | availability only |
 | AI usage / audit logs | ✅ | ❌ | ❌ |
 
-## Password hashing decision (open)
+## Password hashing decision (resolved)
 
-Measured 2026-12-06 on the development laptop:
-
-| Runtime | PBKDF2-SHA256 100k iterations |
-|---|---|
-| Node Web Crypto | ~13 ms |
-| Local `workerd` (wrangler dev) | ~40 ms wall time; 600k ≈ 226 ms |
-
-Workers Free allows **10 ms CPU per request**, and OWASP currently recommends **600,000** iterations for PBKDF2-SHA256.
-Local `workerd` accepts any iteration count; whether Cloudflare's production runtime caps PBKDF2 is not stated in its docs.
-So password hashing inside a free Worker cannot meet both the CPU budget and current guidance. Options:
-
-1. **Cloudflare Access in front of COBOT (recommended for production)** — Zero Trust free plan (≤50 users), identity from
-   the institution's IdP or one-time PIN email; the Worker verifies the Access JWT and maps the email to a COBOT user. No
-   password hashing in the Worker at all. Local development keeps the current password login.
-2. **Keep PBKDF2 at 100k** — below OWASP guidance, and login may exceed the free CPU limit (Cloudflare tolerates
-   occasional overruns but does not guarantee them).
-3. **Raise to 600k** — meets guidance but very likely to be terminated on the free plan.
-
-Phase 1 uses option 2 locally as a provisional setting; the hash format allows a later upgrade without resetting accounts.
+The Phase 1 constraint (10 ms CPU per request on Workers Free) no longer applies on a self-hosted server. Argon2id with the
+parameters above replaces PBKDF2; existing PBKDF2 hashes are upgraded transparently at next login (tested end to end on
+imported Phase 1 data). The parameters are versioned in the hash, so they can be raised later without resetting accounts.

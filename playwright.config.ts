@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// End-to-end tests run against `wrangler pages dev` (workerd + local D1), the actual target runtime — not the Vite dev server.
+// End-to-end tests run against the bundled production Node server (dist-server/server.mjs) with an isolated SQLite
+// database and a deterministic mock Ollama (scripts/e2e-server.ts) — not the Vite dev server.
 export default defineConfig({
   testDir: 'tests/e2e',
   fullyParallel: false,

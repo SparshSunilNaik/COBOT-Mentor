@@ -1,0 +1,38 @@
+# COBOT Mentor on the Ubuntu workstation (Linux only: uses host networking).
+#
+# Host networking lets the container reach Ollama on 127.0.0.1:11434 WITHOUT exposing Ollama on any other interface,
+# and the app itself listens on 127.0.0.1:8787 only. A reverse proxy on the host (deploy/Caddyfile or deploy/nginx.conf)
+# terminates HTTPS and forwards to it. Nothing here publishes a port to the network.
+#
+#   cp .env.example .env    # then set SESSION_SECRET, PUBLIC_ORIGIN and the OLLAMA_* models
+#   mkdir -p data && sudo chown 1000:1000 data
+#   docker compose up -d --build
+services:
+  cobot:
+    build: .
+    image: cobot-mentor:local
+    restart: unless-stopped
+    network_mode: host
+    env_file: .env
+    environment:
+      APP_ENV: production
+      HOST: 127.0.0.1
+      PORT: "8787"
+      DATABASE_PATH: /app/data/cobot.db
+      BACKUP_DIR: /app/data/backups
+      TRUST_PROXY: "true"
+    volumes:
+      - ./data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
