@@ -54,6 +54,10 @@ export async function backupDatabase(file: string, dir: string, label = 'backup'
   } finally {
     src.close();
   }
+  // Make the backup a single self-contained file (no -wal/-shm companions).
+  const copy = new DatabaseSync(target);
+  copy.exec('PRAGMA journal_mode = DELETE');
+  copy.close();
   const report = verifyDatabase(target);
   if (!report.ok) throw new Error(`Backup verification failed for ${target}: ${report.integrity}`);
   // Retention: keep the newest `keep` backups of this label.
@@ -61,7 +65,7 @@ export async function backupDatabase(file: string, dir: string, label = 'backup'
     .filter((f) => f.startsWith(`cobot-${label}-`) && f.endsWith('.db'))
     .map((f) => path.join(dir, f))
     .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
-  for (const old of mine.slice(keep)) rmSync(old, { force: true });
+  for (const old of mine.slice(keep)) for (const suffix of ['', '-wal', '-shm', '-journal']) rmSync(old + suffix, { force: true });
   return { path: target, report };
 }
 
