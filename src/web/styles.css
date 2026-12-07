@@ -176,6 +176,63 @@
     color: var(--color-arc);
   }
 
+  /* Mentor message content (sanitised Markdown), in the existing palette. */
+  .cobot-prose {
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  .cobot-prose > * + * {
+    margin-top: 0.6rem;
+  }
+  .cobot-prose ul,
+  .cobot-prose ol {
+    padding-left: 1.25rem;
+  }
+  .cobot-prose ul {
+    list-style: disc;
+  }
+  .cobot-prose ol {
+    list-style: decimal;
+  }
+  .cobot-prose li + li {
+    margin-top: 0.25rem;
+  }
+  .cobot-prose a {
+    color: var(--color-arc);
+    text-decoration: underline;
+  }
+  .cobot-prose strong {
+    color: var(--color-ion);
+    font-weight: 600;
+  }
+  .cobot-prose h1,
+  .cobot-prose h2,
+  .cobot-prose h3,
+  .cobot-prose h4 {
+    color: var(--color-ion);
+    font-weight: 600;
+  }
+  .cobot-prose code {
+    font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+    font-size: 0.85em;
+    color: var(--color-signal);
+  }
+  .cobot-prose pre {
+    background: var(--color-void);
+    border: 1px solid var(--color-line);
+    border-radius: 4px;
+    padding: 0.75rem 0.9rem;
+    overflow-x: auto;
+  }
+  .cobot-prose pre code {
+    color: var(--color-ion);
+  }
+  .cobot-prose blockquote {
+    border-left: 2px solid var(--color-arc-dim);
+    padding-left: 0.75rem;
+    color: var(--color-slate);
+  }
+
   /* Faint scan grid used behind the core. */
   .scan-grid {
     background-image:

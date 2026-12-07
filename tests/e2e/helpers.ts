@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 
-/** Local-only synthetic demo password (same default as scripts/seed-local.mjs). */
+/** Local-only synthetic demo password (same default as src/server/db/seed.ts). */
 export const DEMO_PASSWORD = process.env.DEMO_PASSWORD ?? 'Cobot-Demo-2026';
 
 export async function signIn(page: Page, key: string) {

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { Hero } from '../../components/Hero';
 import { StageDistribution } from '../../components/StageDistribution';
-import { EmptyState, ErrorNotice, Loading, Pane, Readout } from '../../components/ui';
+import { EmptyState, ErrorNotice, Loading, Pane, Readout, StatusDot } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useSession } from '../../lib/session';
 import type { FacultyRow, StageCounts } from '../../lib/types';
@@ -18,6 +18,66 @@ interface Overview {
     draftProblems: number;
   };
   stageDistribution: StageCounts;
+}
+
+interface AiStatus {
+  state: 'ready' | 'unconfigured' | 'unreachable' | 'model_missing';
+  version: string | null;
+  mentorModel: { name: string | null; available: boolean };
+  assessmentModel: { name: string | null; available: boolean };
+  configurationError: string | null;
+  load: { active: number; waiting: number };
+  today: { usage: { purpose: string; requests: number; tokens: number }[]; failures: { status: string; n: number }[] };
+  assessmentQueue: { status: string; n: number }[];
+}
+
+const AI_STATE: Record<AiStatus['state'], { label: string; tone: 'signal' | 'ember' | 'fault' | 'slate'; help: string }> = {
+  ready: { label: 'Online', tone: 'signal', help: 'Students can talk to COBOT.' },
+  unconfigured: { label: 'Not configured', tone: 'slate', help: 'Set OLLAMA_BASE_URL and OLLAMA_MENTOR_MODEL in the server environment.' },
+  unreachable: { label: 'Unreachable', tone: 'fault', help: 'The model server is not responding. Check that Ollama is running on the workstation.' },
+  model_missing: { label: 'Model missing', tone: 'ember', help: 'The configured mentor model is not installed on the model server.' },
+};
+
+/** Mentor model server status (no network addresses are ever sent to the browser). */
+function MentorServerPane() {
+  const q = useQuery({ queryKey: ['hod', 'ai-status'], queryFn: () => api<AiStatus>('/hod/ai-status'), refetchInterval: 60_000 });
+  const s = q.data;
+  const st = s ? AI_STATE[s.state] : null;
+  const used = (purpose: string) => s?.today.usage.find((u) => u.purpose === purpose)?.requests ?? 0;
+  return (
+    <Pane title="Mentor model server" aside={s?.version ? `Ollama ${s.version}` : undefined}>
+      {q.isPending ? (
+        <Loading label="Checking the model server" />
+      ) : q.isError || !s || !st ? (
+        <ErrorNotice error={q.error} onRetry={() => q.refetch()} />
+      ) : (
+        <div className="space-y-4 text-sm">
+          <p className="flex items-center gap-2">
+            <StatusDot tone={st.tone} /> <span className="text-ion">{st.label}</span>
+            <span className="text-slate">— {s.configurationError ?? st.help}</span>
+          </p>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-2">
+            <dt className="text-slate">Mentor model</dt>
+            <dd className="text-ion">
+              {s.mentorModel.name ?? 'not set'} {s.mentorModel.name && !s.mentorModel.available ? '(not installed)' : ''}
+            </dd>
+            <dt className="text-slate">Assessment model</dt>
+            <dd className="text-ion">
+              {s.assessmentModel.name ?? 'not set'} {s.assessmentModel.name && !s.assessmentModel.available ? '(not installed)' : ''}
+            </dd>
+            <dt className="text-slate">Mentor replies today</dt>
+            <dd className="tabular-nums text-ion">{used('mentor')}</dd>
+            <dt className="text-slate">In progress / waiting</dt>
+            <dd className="tabular-nums text-ion">
+              {s.load.active} / {s.load.waiting}
+            </dd>
+            <dt className="text-slate">Failed requests today</dt>
+            <dd className="tabular-nums text-ion">{s.today.failures.reduce((a, f) => a + f.n, 0)}</dd>
+          </dl>
+        </div>
+      )}
+    </Pane>
+  );
 }
 
 export function HodCommand() {
@@ -54,7 +114,14 @@ export function HodCommand() {
           {overview.isPending ? <Loading /> : overview.data && <StageDistribution data={overview.data.stageDistribution} />}
         </Pane>
 
-        <Pane title="Faculty load" aside={<Link to="/command/faculty" className="hover:text-arc">Manage faculty</Link>}>
+        <Pane
+          title="Faculty load"
+          aside={
+            <Link to="/command/faculty" className="hover:text-arc">
+              Manage faculty
+            </Link>
+          }
+        >
           {faculty.isPending ? (
             <Loading />
           ) : faculty.isError ? (
@@ -83,10 +150,12 @@ export function HodCommand() {
           )}
         </Pane>
 
-        <Pane title="Learning analytics" className="lg:col-span-2">
+        <MentorServerPane />
+
+        <Pane title="Learning analytics">
           <EmptyState title="No assessed evidence yet">
-            Learning trajectories appear after COBOT's assessment engine has reviewed enough mentorship conversations. Until then,
-            nothing is estimated — an empty chart here means no evidence, not low performance.
+            Learning trajectories appear after COBOT's assessment engine has reviewed enough mentorship conversations. Until then, nothing is
+            estimated — an empty chart here means no evidence, not low performance.
           </EmptyState>
         </Pane>
       </div>
