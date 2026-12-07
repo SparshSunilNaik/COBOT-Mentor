@@ -5,7 +5,9 @@ export const metaRoutes = new Hono<AppEnv>();
 
 metaRoutes.get('/health', async (c) => {
   const db = await c.env.DB.prepare('SELECT 1 AS ok').first<{ ok: number }>();
-  return c.json({ status: 'ok', env: c.env.APP_ENV, database: db?.ok === 1 ? 'ok' : 'unavailable' });
+  // The app is healthy without the model server; mentor availability is reported separately (cached, no details).
+  const mentor = (await c.env.AI.status()).state === 'ready' ? 'ready' : 'unavailable';
+  return c.json({ status: 'ok', env: c.env.APP_ENV, database: db?.ok === 1 ? 'ok' : 'unavailable', mentor });
 });
 
 /**

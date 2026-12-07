@@ -13,6 +13,7 @@ import {
 } from '../data/directory';
 import { getDb } from '../db/client';
 import { auditLogs, facultyStudentAssignments, problemStatements, projects, users } from '../db/schema';
+import { listStudentConversations, readTranscript, staffAccess } from '../data/conversations';
 import type { AppEnv } from '../env';
 import { uuid } from '../lib/crypto';
 import { ApiError, notFound, parseJson, parseQuery } from '../lib/http';
@@ -266,5 +267,41 @@ hodRoutes.get('/audit', async (c) => {
   return c.json({
     items,
     nextCursor: rows.length > q.limit && last ? encodeCursor([String(last.createdAt), last.id]) : null,
+  });
+});
+
+/* ------------------------- Phase 2: mentoring transcripts ------------------------- */
+
+hodRoutes.get('/students/:id/conversations', async (c) => {
+  const access = await staffAccess(c);
+  return c.json({ items: listStudentConversations(c, access) });
+});
+
+hodRoutes.get('/students/:id/conversations/:cid', async (c) => {
+  const access = await staffAccess(c);
+  return c.json(await readTranscript(c, access, c.req.param('cid')));
+});
+
+/** Mentor model server status for the HOD: state, versions and model names; never the server address. */
+hodRoutes.get('/ai-status', async (c) => {
+  const s = await c.env.AI.status(c.req.query('refresh') === '1');
+  const day = new Date().toISOString().slice(0, 10);
+  const usage = c.env.DB.handle.prepare('SELECT purpose, requests, tokens FROM ai_usage_daily WHERE day = ? AND provider = ? ORDER BY purpose').all(day, 'ollama');
+  const failures = c.env.DB.handle
+    .prepare("SELECT status, COUNT(*) AS n FROM ai_usage WHERE day = ? AND status != 'ok' GROUP BY status")
+    .all(day);
+  const jobs = c.env.DB.handle.prepare('SELECT status, COUNT(*) AS n FROM assessment_jobs GROUP BY status').all();
+  return c.json({
+    state: s.state,
+    version: s.version,
+    mentorModel: s.mentorModel,
+    assessmentModel: s.assessmentModel,
+    installedModels: s.models,
+    checkedAt: s.checkedAt,
+    configurationError: c.env.AI.configurationError ? 'OLLAMA_BASE_URL was rejected by the server configuration check' : null,
+    load: c.env.AI.load,
+    limits: { numCtx: c.env.AI.config.numCtx, mentorMaxTokens: c.env.AI.config.mentorMaxTokens, maxConcurrency: c.env.AI.config.maxConcurrency },
+    today: { usage, failures },
+    assessmentQueue: jobs,
   });
 });

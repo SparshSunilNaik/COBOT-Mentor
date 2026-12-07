@@ -11,6 +11,7 @@ import {
 } from '../data/directory';
 import { getDb } from '../db/client';
 import { problemStatements, projects, users } from '../db/schema';
+import { listStudentConversations, readTranscript, staffAccess } from '../data/conversations';
 import type { AppEnv } from '../env';
 import { uuid } from '../lib/crypto';
 import { notFound, parseJson, parseQuery } from '../lib/http';
@@ -169,4 +170,16 @@ facultyRoutes.post('/problems/:id/assign', async (c) => {
   const input = await parseJson(c, assignProblemSchema);
   const result = await assignProblemToStudents(getDb(c.env.DB), c, c.get('user')!, c.req.param('id'), input.studentIds);
   return c.json(result, 201);
+});
+
+/* ------------------------- Phase 2: mentoring transcripts ------------------------- */
+
+facultyRoutes.get('/students/:id/conversations', async (c) => {
+  const access = await staffAccess(c);
+  return c.json({ items: listStudentConversations(c, access) });
+});
+
+facultyRoutes.get('/students/:id/conversations/:cid', async (c) => {
+  const access = await staffAccess(c);
+  return c.json(await readTranscript(c, access, c.req.param('cid')));
 });

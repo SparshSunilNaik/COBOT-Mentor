@@ -69,3 +69,70 @@ export const cursorQuerySchema = z.object({
 
 export type LoginInput = z.infer<typeof loginSchema>;
 export type ProblemStatementInput = z.infer<typeof problemStatementSchema>;
+
+/* ----------------------------- Phase 2: mentoring ----------------------------- */
+
+export const MESSAGE_MAX_CHARS = 4000;
+
+export const createConversationSchema = z.object({
+  title: trimmed(1, 80).optional(),
+});
+
+export const renameConversationSchema = z.object({
+  title: trimmed(1, 80),
+});
+
+export const sendMessageSchema = z.object({
+  content: z.string().trim().min(1, 'Write a message').max(MESSAGE_MAX_CHARS, `Keep messages under ${MESSAGE_MAX_CHARS} characters`),
+});
+
+export const messagesQuerySchema = z.object({
+  before: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+export const decisionCreateSchema = z.object({
+  title: trimmed(4, 140),
+  detail: z.string().trim().max(600).default(''),
+});
+
+export const decisionUpdateSchema = z
+  .object({
+    status: z.enum(['confirmed', 'rejected', 'revised']),
+    title: trimmed(4, 140).optional(),
+    detail: z.string().trim().max(600).optional(),
+  })
+  .refine((v) => v.status !== 'revised' || v.title !== undefined || v.detail !== undefined, 'A revision needs a new title or detail');
+
+const memoryList = z.array(trimmed(2, 240)).max(15);
+export const memoryUpdateSchema = z
+  .object({
+    version: z.number().int().min(1),
+    scope: z.string().trim().max(2000).optional(),
+    objectives: memoryList.optional(),
+    constraints: memoryList.optional(),
+    openQuestions: memoryList.optional(),
+  })
+  .refine((v) => Object.keys(v).length > 1, 'Nothing to update');
+
+export const stageUpdateSchema = z.object({
+  stage: z.enum(['exploration', 'scope', 'planning', 'implementation', 'testing', 'reflection']),
+});
+
+export const milestoneCreateSchema = z.object({
+  title: trimmed(3, 140),
+  description: z.string().trim().max(600).default(''),
+  stage: z.enum(['exploration', 'scope', 'planning', 'implementation', 'testing', 'reflection']),
+  dueAt: z.number().int().positive().nullable().optional(),
+});
+
+export const milestoneUpdateSchema = z
+  .object({
+    title: trimmed(3, 140).optional(),
+    description: z.string().trim().max(600).optional(),
+    stage: z.enum(['exploration', 'scope', 'planning', 'implementation', 'testing', 'reflection']).optional(),
+    status: z.enum(['planned', 'in_progress', 'done']).optional(),
+    dueAt: z.number().int().positive().nullable().optional(),
+    position: z.number().int().min(0).max(1000).optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, 'Nothing to update');

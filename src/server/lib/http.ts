@@ -12,6 +12,11 @@ export type ErrorCode =
   | 'rate_limited'
   | 'csrf_failed'
   | 'server_misconfigured'
+  | 'mentor_unavailable'
+  | 'mentor_busy'
+  | 'mentor_timeout'
+  | 'mentor_invalid_output'
+  | 'request_cancelled'
   | 'internal';
 
 const STATUS: Record<ErrorCode, number> = {
@@ -23,6 +28,11 @@ const STATUS: Record<ErrorCode, number> = {
   conflict: 409,
   rate_limited: 429,
   server_misconfigured: 500,
+  mentor_unavailable: 503,
+  mentor_busy: 503,
+  mentor_timeout: 504,
+  mentor_invalid_output: 502,
+  request_cancelled: 499,
   internal: 500,
 };
 
@@ -81,9 +91,9 @@ export function assertNoTelemetry(value: unknown, path = '$'): void {
   }
 }
 
-export function studentJson<T>(c: Context, payload: T) {
+export function studentJson<T>(c: Context, payload: T, status: 200 | 201 = 200) {
   assertNoTelemetry(payload);
-  return c.json(payload as object);
+  return c.json(payload as object, status);
 }
 
 /**
