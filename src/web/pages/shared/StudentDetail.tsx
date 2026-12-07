@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { STAGE_LABEL } from '../../../shared/roles';
+import { LearningProfilePane } from '../../components/learning';
 import { Drawer, EmptyState, ErrorNotice, Loading, Pane, StatusDot } from '../../components/ui';
 import { api, formatRelative } from '../../lib/api';
 import type { StaffStudentDetail } from '../../lib/types';
@@ -136,16 +137,19 @@ export function StudentDetail({ scope }: { scope: 'hod' | 'faculty' }) {
             </ul>
           )}
         </Pane>
-        <Pane title="Learning profile" aside="Staff only">
+        <Pane title="Learning records" aside="Staff only">
           {learning.state === 'awaiting_evidence' ? (
             <EmptyState title="Awaiting evidence">
-              No assessments have been recorded for this student yet. This is not a judgement of performance — the assessment engine reviews batches
-              of mentorship conversations once they exist.
+              No assessments yet. This is not a judgement of performance: reviews start once there are enough mentoring conversations.
             </EmptyState>
           ) : (
-            <p className="text-sm text-slate">{learning.records} assessment records available.</p>
+            <p className="text-sm text-slate">
+              {learning.records} assessment records{learning.lastAssessedAt ? `, latest ${formatRelative(learning.lastAssessedAt)}` : ''}. The trajectory
+              below is built only from these records.
+            </p>
           )}
         </Pane>
+        <LearningProfilePane scope={scope} studentId={student.id} />
         <ConversationsPane scope={scope} studentId={student.id} />
       </div>
     </>

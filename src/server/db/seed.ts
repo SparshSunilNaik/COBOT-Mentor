@@ -192,7 +192,7 @@ export async function seedDemo(db: SqlDatabase, opts: SeedOptions): Promise<{ se
     openQuestions: ['How will timetable data be obtained and kept current?', 'What accuracy is acceptable compared with the reference meter?'],
   });
   project('diya', 'energy', 'exploration');
-  project('meera', 'reader', 'planning', {
+  const meeraProject = project('meera', 'reader', 'planning', {
     scope: 'Android app that captures printed pages with the camera, runs on-device OCR, and reflows text into an adjustable reading view.',
     objectives: ['Compare on-device OCR options for accuracy and speed'],
     constraints: ['Offline only', 'WCAG 2.2 AA'],
@@ -244,6 +244,122 @@ export async function seedDemo(db: SqlDatabase, opts: SeedOptions): Promise<{ se
         updated_at: now - 2 * day,
       }),
     ),
+  );
+
+  /*
+   * SYNTHETIC DEMO FIXTURE — not real student data and not produced by a model. One mentoring conversation for the
+   * demo student Meera and three assessment batches over it, so the staff learning views have something to show on a
+   * fresh demo database. Every record is marked with the model name "synthetic-demo-fixture", which the staff UI labels
+   * as synthetic. Never seeded in production (seedDemo refuses).
+   */
+  const SYNTH = 'synthetic-demo-fixture';
+  const convId = randomUUID();
+  const turns: [string, string][] = [
+    ['I want to compare two OCR options for the reader app: an on-device library and a cloud API. Offline is a hard constraint, so I think the cloud API is out.', 'Good that you started from the constraint. What would you measure to compare on-device options fairly?'],
+    ['I could measure character accuracy on a set of textbook pages and the time per page on a mid-range phone. Maybe also memory use.', 'Those are measurable. How will you get ground truth for accuracy?'],
+    ['I can type out the text of ten pages by hand and compare it to the OCR output with an edit-distance metric. The app has capture, OCR, reflow and settings parts.', 'That is a reasonable split. Which part do you expect to be riskiest?'],
+    ['The reflow view crashed when the text had very long words. I am not sure why, it just stops.', 'What have you observed so far about when it happens?'],
+    ['It happens with URLs in the text. I think the line breaking code assumes every word fits on a line, so a long URL never fits and it loops.', 'That is a testable hypothesis. How could you confirm it?'],
+    ['I chose the on-device library because it was 4% less accurate but three times faster, and speed matters more for page turns in our usability goals.', 'You traded accuracy for speed against a stated goal. What would change your decision?'],
+    ['Since we agreed last time that accuracy is measured with edit distance, I reused the same ten pages to compare the new preprocessing step.', 'Reusing the same benchmark keeps results comparable. What did you find?'],
+    ['Deskewing improved accuracy by 6 points but added 120 ms per page. Given the participants complained about slow page turns, I will make deskew optional.', 'How will you decide the default?'],
+    ['The usability study moved to a week earlier, so I cut the font settings screen from the first prototype and will test only reading and capture.', 'That keeps the study focused. What will you tell participants about the missing settings?'],
+  ];
+  const msgIds: string[] = [];
+  let seq = 0;
+  turns.forEach(([student, mentorText], i) => {
+    const t = now - (42 - i * 4) * day;
+    const sid = randomUUID();
+    msgIds.push(sid);
+    sql.push(
+      insert('messages', { id: sid, conversation_id: convId, project_id: meeraProject, seq: ++seq, sender: 'student', content: student, classification: 'approach', substantive: 1, created_at: t }),
+      insert('messages', { id: randomUUID(), conversation_id: convId, project_id: meeraProject, seq: ++seq, sender: 'mentor', content: mentorText, classification: null, substantive: 0, provider: 'synthetic', model: SYNTH, created_at: t + 60_000 }),
+    );
+  });
+  const convRow = insert('conversations', {
+    id: convId,
+    project_id: meeraProject,
+    student_id: people.meera,
+    title: 'Choosing an OCR approach (synthetic demo)',
+    summary: null,
+    summary_upto_seq: 0,
+    message_count: seq,
+    created_at: now - 42 * day,
+    updated_at: now - 10 * day,
+  });
+  const firstMsg = sql.findIndex(([table, row]) => table === 'messages' && row.conversation_id === convId);
+  sql.splice(firstMsg, 0, convRow);
+
+  // [conceptual, decomposition, technical, independent, debugging, retention, adaptability, reflection]; null = insufficient.
+  const batches: { at: number; from: number; to: number; cite: number[]; levels: (number | null)[] }[] = [
+    { at: now - 30 * day, from: 1, to: 6, cite: [0, 1, 2], levels: [2, 2, 2, null, null, null, null, null] },
+    { at: now - 20 * day, from: 7, to: 12, cite: [3, 4, 5], levels: [3, null, 3, 3, 2, null, null, null] },
+    { at: now - 8 * day, from: 13, to: 18, cite: [6, 7, 8], levels: [3, 3, 3, 3, 2, 3, 3, null] },
+  ];
+  const dims = ['conceptual_understanding', 'problem_decomposition', 'technical_reasoning', 'independent_thinking', 'debugging_methodology', 'knowledge_retention', 'adaptability', 'reflection'];
+  batches.forEach((b, bi) => {
+    const jobId = randomUUID();
+    sql.push(
+      insert('assessment_jobs', {
+        id: jobId,
+        project_id: meeraProject,
+        student_id: people.meera,
+        trigger: 'message_batch',
+        from_seq: b.from,
+        to_seq: b.to,
+        conversation_id: convId,
+        status: 'succeeded',
+        attempts: 1,
+        max_attempts: 4,
+        next_attempt_at: b.at,
+        idempotency_key: `${convId}:${b.from}-${b.to}`,
+        created_at: b.at,
+        updated_at: b.at,
+      }),
+    );
+    dims.forEach((dim, di) => {
+      const level = b.levels[di] ?? null;
+      const aid = randomUUID();
+      const cited = level === null ? [] : [b.cite[di % b.cite.length]!];
+      sql.push(
+        insert('learning_assessments', {
+          id: aid,
+          job_id: jobId,
+          project_id: meeraProject,
+          student_id: people.meera,
+          dimension: dim,
+          evidence_status: level === null ? 'insufficient' : 'sufficient',
+          rubric_level: level,
+          rationale:
+            level === null
+              ? 'Synthetic demo record: these messages do not show this dimension clearly.'
+              : `Synthetic demo record (batch ${bi + 1}): the cited student message illustrates this level.`,
+          confidence: level === null ? 0.3 : 0.7,
+          assessment_version: 'cobot-rubric-2026.1',
+          provider: 'synthetic',
+          model: SYNTH,
+          created_at: b.at,
+        }),
+      );
+      for (const ci of cited) {
+        sql.push(insert('assessment_evidence', { id: randomUUID(), assessment_id: aid, message_id: msgIds[ci]!, excerpt: turns[ci]![0].slice(0, 280), created_at: b.at }));
+      }
+    });
+  });
+  sql.push(
+    insert('milestones', {
+      id: randomUUID(),
+      project_id: meeraProject,
+      title: 'OCR options compared on a shared benchmark',
+      description: '',
+      stage: 'planning',
+      status: 'done',
+      position: 0,
+      due_at: now - 15 * day,
+      completed_at: now - 16 * day,
+      created_at: now - 45 * day,
+      updated_at: now - 16 * day,
+    }),
   );
 
   db.handle.exec('BEGIN IMMEDIATE');

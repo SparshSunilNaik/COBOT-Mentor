@@ -68,7 +68,7 @@ describe('server startup', () => {
   });
 
   it('refuses to start with unapplied migrations', async () => {
-    const run = await start({ APP_ENV: 'development', DATABASE_PATH: path.join(dir, 'empty.db'), SESSION_SECRET: 'x'.repeat(40) }, /never-matches/);
+    const run = await start({ APP_ENV: 'development', DATABASE_PATH: path.join(dir, 'empty.db'), SESSION_SECRET: 'Zk3v9QpL2xR7mT5wB8nY4cH6jD1fG0sA-startup' }, /never-matches/);
     expect(run.code).toBe(1);
     expect(run.output).toMatch(/unapplied migrations/);
   });
@@ -82,7 +82,7 @@ describe('server startup', () => {
       {
         APP_ENV: 'development',
         DATABASE_PATH: file,
-        SESSION_SECRET: 'x'.repeat(40),
+        SESSION_SECRET: 'Zk3v9QpL2xR7mT5wB8nY4cH6jD1fG0sA-startup',
         STATIC_DIR: path.join(dir, 'no-build'),
         OLLAMA_BASE_URL: 'http://127.0.0.1:9',
         OLLAMA_MENTOR_MODEL: 'm',
@@ -108,7 +108,7 @@ describe('server startup', () => {
     migrate(db);
     db.close();
     const run = await start(
-      { APP_ENV: 'development', DATABASE_PATH: file, SESSION_SECRET: 'x'.repeat(40), OLLAMA_BASE_URL: 'http://203.0.113.5:11434' },
+      { APP_ENV: 'development', DATABASE_PATH: file, SESSION_SECRET: 'Zk3v9QpL2xR7mT5wB8nY4cH6jD1fG0sA-startup', OLLAMA_BASE_URL: 'http://203.0.113.5:11434' },
       /"msg":"mentor model server"/,
     );
     try {

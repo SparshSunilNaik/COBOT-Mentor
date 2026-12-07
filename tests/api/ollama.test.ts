@@ -190,7 +190,7 @@ describe('chat requests', () => {
     expect(c.load.active).toBe(1);
     expect(await codeOf(ask(c))).toBe('busy');
     expect((await first).content).toBe('first');
-    expect(c.load).toEqual({ active: 0, waiting: 0 });
+    expect(c.load).toEqual({ active: 0, waiting: 0, background: 0 });
   });
 
   it('queues within limits and times out queued requests', async () => {

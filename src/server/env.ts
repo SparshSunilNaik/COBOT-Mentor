@@ -15,7 +15,10 @@ export interface Env {
   TRUST_PROXY?: string | undefined;
   MENTOR_DAILY_TURNS_PER_STUDENT?: string | undefined;
   ASSESSMENT_TRIGGER_MESSAGES?: string | undefined;
-  /** Set by the Node HTTP adapter. */
+  ASSESSMENT_MILESTONE_MIN_MESSAGES?: string | undefined;
+  ASSESSMENT_MAX_ATTEMPTS?: string | undefined;
+  ASSESSMENT_INTERVAL_MS?: string | undefined;
+  ASSESSMENT_ENABLED?: string | undefined;
   /** The Node request (for the socket's remote address); absent in tests. */
   incoming?: { socket: { remoteAddress?: string | undefined } };
 }

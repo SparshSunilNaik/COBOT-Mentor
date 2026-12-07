@@ -16,7 +16,10 @@ export type AuditAction =
   | 'problem.assign'
   | 'student.view'
   | 'conversation.inspect'
-  | 'assessment.view';
+  | 'assessment.view'
+  | 'assessment.inspect'
+  | 'learning.view'
+  | 'assessment_job.retry';
 
 interface AuditInput {
   action: AuditAction;

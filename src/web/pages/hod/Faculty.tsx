@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import { Drawer, EmptyState, ErrorNotice, Field, fieldErrors, Loading, Pane } from '../../components/ui';
 import { api, ApiRequestError, formatRelative } from '../../lib/api';
 import type { FacultyRow } from '../../lib/types';
@@ -43,7 +44,9 @@ export function HodFaculty() {
                 {list.data.items.map((f) => (
                   <tr key={f.id}>
                     <td className="border-b border-line/60 px-2 py-3">
-                      <div className="text-ion">{f.name}</div>
+                      <Link to={`/command/faculty/${f.id}`} className="text-ion hover:text-arc">
+                        {f.name}
+                      </Link>
                       <div className="text-xs text-slate">{f.title ?? f.email}</div>
                     </td>
                     <td className="border-b border-line/60 px-2 py-3 text-right tabular-nums">{f.studentCount}</td>

@@ -11,6 +11,7 @@ import { FacultyStudents } from './pages/faculty/Students';
 import { HodAudit } from './pages/hod/Audit';
 import { HodCommand } from './pages/hod/Command';
 import { HodFaculty } from './pages/hod/Faculty';
+import { HodFacultyDetail } from './pages/hod/FacultyDetail';
 import { HodProblems } from './pages/hod/Problems';
 import { HodStudents } from './pages/hod/Students';
 import { LoginPage } from './pages/Login';
@@ -42,6 +43,7 @@ export function App() {
         <Route element={<AppShell />}>
           <Route path="/command" element={<RequireRole role="hod"><HodCommand /></RequireRole>} />
           <Route path="/command/faculty" element={<RequireRole role="hod"><HodFaculty /></RequireRole>} />
+          <Route path="/command/faculty/:id" element={<RequireRole role="hod"><HodFacultyDetail /></RequireRole>} />
           <Route path="/command/students" element={<RequireRole role="hod"><HodStudents /></RequireRole>} />
           <Route path="/command/students/:id" element={<RequireRole role="hod"><StudentDetail scope="hod" /></RequireRole>} />
           <Route path="/command/problems" element={<RequireRole role="hod"><HodProblems /></RequireRole>} />

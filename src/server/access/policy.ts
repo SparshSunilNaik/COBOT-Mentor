@@ -84,6 +84,31 @@ export async function authorizeStaffForStudent(
   } as StaffStudentAccess;
 }
 
+declare const staffScopeBrand: unique symbol;
+
+/**
+ * Capability for aggregate staff views: the HOD sees the whole department, faculty only their actively assigned students.
+ * Only this module mints it; aggregate telemetry queries in data/assessment.ts require it.
+ */
+export type StaffScope = {
+  readonly [staffScopeBrand]: true;
+  readonly viewerId: string;
+  readonly viewerRole: 'hod' | 'faculty';
+  readonly departmentId: string;
+  /** null for the HOD (department-wide); the faculty member's own id otherwise. */
+  readonly facultyId: string | null;
+};
+
+export function staffScope(viewer: SessionUser): StaffScope {
+  if (viewer.role !== 'hod' && viewer.role !== 'faculty') throw notFound('Resource');
+  return {
+    viewerId: viewer.id,
+    viewerRole: viewer.role,
+    departmentId: viewer.departmentId,
+    facultyId: viewer.role === 'faculty' ? viewer.id : null,
+  } as StaffScope;
+}
+
 /** Resolve a project the viewer may see, or throw not_found. */
 export async function authorizeProjectView(db: Db, viewer: SessionUser, projectId: string) {
   const project = await db.select().from(projects).where(eq(projects.id, projectId)).get();

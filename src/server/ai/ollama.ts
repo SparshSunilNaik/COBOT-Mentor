@@ -1,3 +1,4 @@
+import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 
 /**
@@ -64,6 +65,12 @@ export interface ChatRequest {
   maxTokens: number;
   temperature?: number;
   signal?: AbortSignal;
+  /**
+   * 'interactive' (default) for a student waiting on a reply; 'background' for assessment and summaries. Background work
+   * never queues: it runs only when a slot is free and nobody is waiting, and it is pre-empted (cancelled) when a student
+   * request would otherwise have to wait.
+   */
+  priority?: 'interactive' | 'background';
 }
 
 export interface ChatResult {
@@ -88,9 +95,12 @@ export interface OllamaStatus {
 
 /* ------------------------------ Network guard ------------------------------ */
 
-function isPrivateAddress(host: string): boolean {
+/** The only host names accepted (everything else must be an IP literal, so no DNS answer can redirect requests). */
+const ALLOWED_HOST_NAMES = new Set(['localhost', 'host.docker.internal']);
+
+export function isPrivateAddress(host: string): boolean {
   const h = host.replace(/^\[|\]$/g, '').toLowerCase();
-  if (h === 'localhost' || h.endsWith('.localhost') || h === 'host.docker.internal') return true;
+  if (ALLOWED_HOST_NAMES.has(h)) return true;
   const v = isIP(h);
   if (v === 4) {
     const [a, b] = h.split('.').map(Number) as [number, number];
@@ -127,6 +137,8 @@ export function validateOllamaUrl(raw: string, allowNonLocal: boolean): URL {
 class Gate {
   private active = 0;
   private readonly waiting: { resolve: () => void; reject: (e: Error) => void; timer: NodeJS.Timeout }[] = [];
+  /** Abort handles of running background generations, oldest first. */
+  private readonly background: AbortController[] = [];
   constructor(
     private readonly max: number,
     private readonly maxQueue: number,
@@ -134,7 +146,20 @@ class Gate {
   ) {}
 
   get load() {
-    return { active: this.active, waiting: this.waiting.length };
+    return { active: this.active, waiting: this.waiting.length, background: this.background.length };
+  }
+
+  /** Background work: a free slot right now and no student waiting, otherwise `busy` immediately (never queued). */
+  acquireBackground(controller: AbortController): () => void {
+    if (this.active >= this.max || this.waiting.length > 0) throw new OllamaError('busy', 'Model capacity is in use by mentoring');
+    this.active++;
+    this.background.push(controller);
+    const release = this.releaser();
+    return () => {
+      const i = this.background.indexOf(controller);
+      if (i >= 0) this.background.splice(i, 1);
+      release();
+    };
   }
 
   async acquire(signal?: AbortSignal): Promise<() => void> {
@@ -144,7 +169,7 @@ class Gate {
       return this.releaser();
     }
     if (this.waiting.length >= this.maxQueue) throw new OllamaError('busy', 'The mentor is handling too many requests right now');
-    await new Promise<void>((resolve, reject) => {
+    const wait = new Promise<void>((resolve, reject) => {
       const entry = {
         resolve,
         reject,
@@ -164,6 +189,9 @@ class Gate {
         { once: true },
       );
     });
+    // Mentoring has priority: cancel one background generation so this student does not wait behind it.
+    this.background.shift()?.abort();
+    await wait;
     this.active++;
     return this.releaser();
   }
@@ -222,10 +250,6 @@ export class OllamaClient {
     this.gate = new Gate(config.maxConcurrency, config.maxQueue, config.queueTimeoutMs);
   }
 
-  get configurationError() {
-    return this.configError;
-  }
-
   get load() {
     return this.gate.load;
   }
@@ -241,7 +265,7 @@ export class OllamaClient {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new OllamaError('timeout', 'The model server did not respond in time')), init.timeoutMs ?? 5000);
     try {
-      return await this.fetchImpl(this.endpoint(path), { ...init, signal: controller.signal });
+      return await this.fetchImpl(this.endpoint(path), { ...init, redirect: 'error', signal: controller.signal });
     } catch (e) {
       if (e instanceof OllamaError) throw e;
       if (controller.signal.aborted) throw new OllamaError('timeout', 'The model server did not respond in time', true);
@@ -249,6 +273,32 @@ export class OllamaClient {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  private resolution: { at: number; problem: string | null } | null = null;
+
+  /**
+   * DNS guard for the two permitted host names: every address they resolve to must be loopback or private. Requests are
+   * refused (`unconfigured`) otherwise. IP literals need no lookup. Re-checked at most once a minute.
+   */
+  async checkResolution(): Promise<string | null> {
+    const host = this.baseUrl?.hostname.replace(/^\[|\]$/g, '') ?? '';
+    if (!host || isIP(host) || this.config.allowNonLocal) return null;
+    const now = Date.now();
+    if (this.resolution && now - this.resolution.at < 60_000) return this.resolution.problem;
+    let problem: string | null = null;
+    try {
+      const addrs = await lookup(host, { all: true });
+      if (!addrs.length || addrs.some((a) => !isPrivateAddress(a.address))) problem = `${host} resolves to a non-private address`;
+    } catch {
+      problem = null; // Unresolvable: requests fail as unreachable, which is reported separately.
+    }
+    this.resolution = { at: now, problem };
+    return problem;
+  }
+
+  get configurationError() {
+    return this.configError ?? this.resolution?.problem ?? null;
   }
 
   /** Lists installed models. */
@@ -269,7 +319,8 @@ export class OllamaClient {
       checkedAt: now,
     };
     let value: OllamaStatus;
-    if (!this.baseUrl) {
+    const resolutionProblem = this.baseUrl ? await this.checkResolution() : null;
+    if (!this.baseUrl || resolutionProblem) {
       value = { state: 'unconfigured', version: null, models: [], ...base };
     } else {
       try {
@@ -297,7 +348,18 @@ export class OllamaClient {
   /** Chat completion with all limits applied. Returns only when the full response is available. */
   async chat(req: ChatRequest): Promise<ChatResult> {
     if (!this.baseUrl) throw new OllamaError('unconfigured', this.configError ?? 'The mentor model server is not configured');
-    const release = await this.gate.acquire(req.signal);
+    const resolutionProblem = await this.checkResolution();
+    if (resolutionProblem) throw new OllamaError('unconfigured', resolutionProblem);
+    let signal = req.signal;
+    let release: () => void;
+    if (req.priority === 'background') {
+      const preempt = new AbortController();
+      release = this.gate.acquireBackground(preempt);
+      signal = req.signal ? AbortSignal.any([req.signal, preempt.signal]) : preempt.signal;
+      req = { ...req, signal };
+    } else {
+      release = await this.gate.acquire(req.signal);
+    }
     try {
       let attempt = 0;
       for (;;) {
@@ -352,6 +414,7 @@ export class OllamaClient {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
+          redirect: 'error',
           signal: controller.signal,
         });
       } catch {

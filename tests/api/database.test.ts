@@ -97,7 +97,7 @@ describe('backup and restore', () => {
     expect(verifyDatabase(file).rowCounts.milestones).toBe(0);
 
     const r = await restoreDatabase(b.path, file, backupDir);
-    expect(r.report.rowCounts.milestones).toBe(4);
+    expect(r.report.rowCounts.milestones).toBe(5);
     expect(r.safetyBackup && existsSync(r.safetyBackup)).toBe(true);
   });
 

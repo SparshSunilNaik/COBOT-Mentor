@@ -1,6 +1,6 @@
 import { serve } from '@hono/node-server';
 import { startAssessmentEngine } from './assessment/engine';
-import { buildEnv, loadDotEnv, openDatabase, productionProblems, serverConfig } from './config';
+import { buildEnv, loadDotEnv, openDatabase, productionDatabaseProblems, productionProblems, serverConfig } from './config';
 import { appliedMigrations, readMigrations } from './db/migrate';
 import { createSite, log } from './site';
 
@@ -27,10 +27,16 @@ if (pending.length) {
   process.exit(1);
 }
 
+const dbProblems = productionDatabaseProblems(db, process.env);
+if (dbProblems.length) {
+  for (const p of dbProblems) log('error', 'configuration', { problem: p });
+  process.exit(1);
+}
+
 const env = buildEnv(db);
 if (env.AI.configurationError) log('warn', 'ollama configuration rejected', { reason: env.AI.configurationError });
 const handle = createSite(cfg.staticDir);
-const stopAssessment = startAssessmentEngine(env);
+const assessment = startAssessmentEngine(env);
 
 const server = serve({ fetch: (req, node) => handle(req, { ...env, incoming: node.incoming }), hostname: cfg.host, port: cfg.port }, (info) => {
   log('info', 'server started', { url: `http://${cfg.host}:${info.port}`, env: env.APP_ENV, database: cfg.databasePath });
@@ -44,7 +50,7 @@ function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   log('info', 'shutting down', { signal });
-  stopAssessment();
+  void assessment.stop();
   server.close(() => {
     db.close();
     log('info', 'shutdown complete');

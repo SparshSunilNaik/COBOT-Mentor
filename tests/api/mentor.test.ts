@@ -484,7 +484,7 @@ describe('assessment engine stays separate and invisible to students', () => {
     expect(await runNextJob(h.env)).toBe('idle');
     // Simulate time passing until attempts run out.
     let outcome = '';
-    for (let i = 0; i < 5 && outcome !== 'dead'; i++) outcome = await runNextJob(h.env, Date.now() + 10 ** 9);
+    for (let i = 0; i < 5 && outcome !== 'dead'; i++) outcome = await runNextJob(h.env, { now: Date.now() + 10 ** 9 });
     expect(outcome).toBe('dead');
   });
 
@@ -504,6 +504,7 @@ describe('assessment engine stays separate and invisible to students', () => {
       JSON.stringify({ dimensions: [{ dimension: 'adaptability', evidenceStatus: 'sufficient', rubricLevel: 4, rationale: 'r', confidence: 0.9, evidenceSeqs: [999] }] }),
       new Set([1, 3]),
     );
-    expect(out[0]).toMatchObject({ evidenceStatus: 'insufficient', rubricLevel: null });
+    expect(out).toHaveLength(8);
+    expect(out.find((d) => d.dimension === 'adaptability')).toMatchObject({ evidenceStatus: 'insufficient', rubricLevel: null });
   });
 });

@@ -1,7 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { Hero } from '../../components/Hero';
+import { AssessmentQueuePane, LearningTrend, LevelDistribution, ObservationNotice, SyntheticNotice, type DimensionAggregate } from '../../components/learning';
 import { StageDistribution } from '../../components/StageDistribution';
+import { GuidancePane } from '../faculty/Overview';
+import { STAGE_LABEL, type ProjectStage } from '../../../shared/roles';
 import { EmptyState, ErrorNotice, Loading, Pane, Readout, StatusDot } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useSession } from '../../lib/session';
@@ -29,6 +32,17 @@ interface AiStatus {
   load: { active: number; waiting: number };
   today: { usage: { purpose: string; requests: number; tokens: number }[]; failures: { status: string; n: number }[] };
   assessmentQueue: { status: string; n: number }[];
+}
+
+export interface Analytics {
+  students: { total: number; unassigned: number; withEvidence: number; notYetAssessed: number; needsGuidance: number };
+  facultyOverview: { id: string; name: string; title: string | null; students: number; activeProjects: number; studentsWithEvidence: number; needsGuidance: number }[];
+  lifecycle: { stage: ProjectStage; projects: number; milestones: { planned: number; in_progress: number; done: number } }[];
+  activity: { studentsMentored: number; conversations: number; studentMessages30d: number };
+  learning: DimensionAggregate[];
+  records: number;
+  synthetic: boolean;
+  jobs: { byStatus: Record<string, number>; oldestOpenJobAt: number | null; lastSucceededAt: number | null };
 }
 
 const AI_STATE: Record<AiStatus['state'], { label: string; tone: 'signal' | 'ember' | 'fault' | 'slate'; help: string }> = {
@@ -84,6 +98,7 @@ export function HodCommand() {
   const { session } = useSession();
   const overview = useQuery({ queryKey: ['hod', 'overview'], queryFn: () => api<Overview>('/hod/overview') });
   const faculty = useQuery({ queryKey: ['hod', 'faculty'], queryFn: () => api<{ items: FacultyRow[] }>('/hod/faculty') });
+  const analytics = useQuery({ queryKey: ['hod', 'analytics'], queryFn: () => api<Analytics>('/hod/analytics') });
   const firstName = session?.user.name.replace(/^(Dr\.|Prof\.)\s*/, '').split(' ')[0];
 
   const c = overview.data?.counts;
@@ -152,12 +167,101 @@ export function HodCommand() {
 
         <MentorServerPane />
 
-        <Pane title="Learning analytics">
-          <EmptyState title="No assessed evidence yet">
-            Learning trajectories appear after COBOT's assessment engine has reviewed enough mentorship conversations. Until then, nothing is
-            estimated — an empty chart here means no evidence, not low performance.
-          </EmptyState>
+        <AssessmentQueuePane jobs={analytics.data?.jobs} />
+
+        <Pane title="Department learning" tier="primary" className="lg:col-span-2" aside={analytics.data ? `${analytics.data.records} assessment records` : undefined}>
+          {analytics.isPending ? (
+            <Loading />
+          ) : analytics.isError ? (
+            <ErrorNotice error={analytics.error} onRetry={() => analytics.refetch()} />
+          ) : analytics.data.records === 0 ? (
+            <EmptyState title="No assessed evidence yet">
+              Learning views appear after the assessment engine has reviewed enough mentoring conversations. Until then nothing is estimated: an
+              empty view means no evidence, not low performance.
+            </EmptyState>
+          ) : (
+            <div className="space-y-6">
+              {analytics.data.synthetic && <SyntheticNotice />}
+              <ObservationNotice />
+              <div className="grid gap-8 lg:grid-cols-[1.2fr_1fr]">
+                <div>
+                  <h3 className="type-title mb-3 text-sm text-ion">Latest level per student</h3>
+                  <LevelDistribution data={analytics.data.learning} />
+                </div>
+                <div>
+                  <h3 className="type-title mb-3 text-sm text-ion">Trend</h3>
+                  <LearningTrend data={analytics.data.learning} />
+                </div>
+              </div>
+            </div>
+          )}
         </Pane>
+
+        <Pane title="Faculty overview" aside="Select a mentor to drill down">
+          {analytics.data ? (
+            analytics.data.facultyOverview.length === 0 ? (
+              <EmptyState title="No faculty yet">Add faculty mentors to start assigning students.</EmptyState>
+            ) : (
+              <div className="-mx-2 overflow-x-auto">
+                <table className="w-full min-w-[460px] text-sm">
+                  <thead>
+                    <tr className="text-left text-slate">
+                      <th scope="col" className="border-b border-line px-2 py-2 font-normal">Mentor</th>
+                      <th scope="col" className="border-b border-line px-2 py-2 text-right font-normal">Students</th>
+                      <th scope="col" className="border-b border-line px-2 py-2 text-right font-normal">With evidence</th>
+                      <th scope="col" className="border-b border-line px-2 py-2 text-right font-normal">Flags</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analytics.data.facultyOverview.map((f) => (
+                      <tr key={f.id}>
+                        <td className="border-b border-line/60 px-2 py-2.5">
+                          <Link to={`/command/faculty/${f.id}`} className="text-ion hover:text-arc">
+                            {f.name}
+                          </Link>
+                        </td>
+                        <td className="border-b border-line/60 px-2 py-2.5 text-right tabular-nums">{f.students}</td>
+                        <td className="border-b border-line/60 px-2 py-2.5 text-right tabular-nums">{f.studentsWithEvidence}</td>
+                        <td className={`border-b border-line/60 px-2 py-2.5 text-right tabular-nums ${f.needsGuidance ? 'text-ember' : ''}`}>{f.needsGuidance}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : (
+            <Loading />
+          )}
+        </Pane>
+
+        <Pane title="Project lifecycle" aside={analytics.data ? `${analytics.data.activity.conversations} conversations · ${analytics.data.activity.studentMessages30d} student messages in 30 days` : undefined}>
+          {analytics.data ? (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-slate">
+                  <th scope="col" className="border-b border-line px-2 py-2 font-normal">Stage</th>
+                  <th scope="col" className="border-b border-line px-2 py-2 text-right font-normal">Projects</th>
+                  <th scope="col" className="border-b border-line px-2 py-2 text-right font-normal">Milestones done / open</th>
+                </tr>
+              </thead>
+              <tbody>
+                {analytics.data.lifecycle.map((l) => (
+                  <tr key={l.stage}>
+                    <td className="border-b border-line/60 px-2 py-2 text-ion">{STAGE_LABEL[l.stage]}</td>
+                    <td className="border-b border-line/60 px-2 py-2 text-right tabular-nums">{l.projects}</td>
+                    <td className="border-b border-line/60 px-2 py-2 text-right tabular-nums text-slate">
+                      {l.milestones.done} / {l.milestones.planned + l.milestones.in_progress}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <Loading />
+          )}
+        </Pane>
+
+        <GuidancePane scope="hod" />
       </div>
     </>
   );

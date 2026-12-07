@@ -1,7 +1,16 @@
 import { and, desc, eq, lt, or } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { authorizeStaffForStudent } from '../access/policy';
-import { getAssessmentSummary } from '../data/assessment';
+import { authorizeStaffForStudent, staffScope } from '../access/policy';
+import {
+  departmentAnalytics,
+  facultyDrillDown,
+  getAssessmentDetail,
+  getAssessmentSummary,
+  getLearningProfile,
+  guidanceForScope,
+  listAssessmentJobs,
+  requeueAssessmentJob,
+} from '../data/assessment';
 import {
   assignProblemToStudents,
   createUser,
@@ -304,4 +313,39 @@ hodRoutes.get('/ai-status', async (c) => {
     today: { usage, failures },
     assessmentQueue: jobs,
   });
+});
+
+/* ------------------------- Phase 3: learning intelligence ------------------------- */
+
+hodRoutes.get('/analytics', (c) => c.json(departmentAnalytics(c.env.DB, staffScope(c.get('user')!))));
+
+hodRoutes.get('/guidance', (c) => c.json(guidanceForScope(c.env.DB, staffScope(c.get('user')!))));
+
+hodRoutes.get('/faculty/:id', (c) => c.json(facultyDrillDown(c.env.DB, staffScope(c.get('user')!), c.req.param('id'))));
+
+hodRoutes.get('/students/:id/learning', async (c) => {
+  const access = await staffAccess(c);
+  await auditInsert(getDb(c.env.DB), c, { action: 'learning.view', targetType: 'user', targetId: access.studentId });
+  return c.json(getLearningProfile(c.env.DB, access));
+});
+
+hodRoutes.get('/students/:id/assessments/:aid', async (c) => {
+  const access = await staffAccess(c);
+  const detail = getAssessmentDetail(c.env.DB, access, c.req.param('aid'));
+  await auditInsert(getDb(c.env.DB), c, { action: 'assessment.inspect', targetType: 'learning_assessment', targetId: detail.id, metadata: { studentId: access.studentId } });
+  return c.json(detail);
+});
+
+const jobStatusQuery = z.object({ status: z.enum(['pending', 'running', 'succeeded', 'failed', 'dead']).optional() });
+
+hodRoutes.get('/assessment-jobs', (c) => {
+  const q = parseQuery(c, jobStatusQuery);
+  return c.json({ items: listAssessmentJobs(c.env.DB, staffScope(c.get('user')!), q.status) });
+});
+
+hodRoutes.post('/assessment-jobs/:id/retry', async (c) => {
+  const id = c.req.param('id');
+  if (!requeueAssessmentJob(c.env.DB, staffScope(c.get('user')!), id)) throw notFound('Failed assessment job');
+  await auditInsert(getDb(c.env.DB), c, { action: 'assessment_job.retry', targetType: 'assessment_job', targetId: id });
+  return c.json({ ok: true });
 });

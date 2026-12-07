@@ -1,7 +1,7 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { authorizeStaffForStudent } from '../access/policy';
-import { getAssessmentSummary } from '../data/assessment';
+import { authorizeStaffForStudent, staffScope } from '../access/policy';
+import { getAssessmentDetail, getAssessmentSummary, getLearningProfile, guidanceForScope } from '../data/assessment';
 import {
   assignProblemToStudents,
   decodeCursor,
@@ -182,4 +182,22 @@ facultyRoutes.get('/students/:id/conversations', async (c) => {
 facultyRoutes.get('/students/:id/conversations/:cid', async (c) => {
   const access = await staffAccess(c);
   return c.json(await readTranscript(c, access, c.req.param('cid')));
+});
+
+/* ------------------------- Phase 3: learning intelligence ------------------------- */
+
+/** Students who may need human guidance, separated from students for whom there is simply no evidence yet. */
+facultyRoutes.get('/guidance', (c) => c.json(guidanceForScope(c.env.DB, staffScope(c.get('user')!))));
+
+facultyRoutes.get('/students/:id/learning', async (c) => {
+  const access = await staffAccess(c);
+  await auditInsert(getDb(c.env.DB), c, { action: 'learning.view', targetType: 'user', targetId: access.studentId });
+  return c.json(getLearningProfile(c.env.DB, access));
+});
+
+facultyRoutes.get('/students/:id/assessments/:aid', async (c) => {
+  const access = await staffAccess(c);
+  const detail = getAssessmentDetail(c.env.DB, access, c.req.param('aid'));
+  await auditInsert(getDb(c.env.DB), c, { action: 'assessment.inspect', targetType: 'learning_assessment', targetId: detail.id, metadata: { studentId: access.studentId } });
+  return c.json(detail);
 });

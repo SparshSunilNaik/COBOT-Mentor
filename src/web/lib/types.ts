@@ -53,5 +53,5 @@ export interface StaffStudentDetail {
   student: { id: string; name: string; email: string; rollNumber: string | null; cohort: string | null };
   mentor?: { id: string; name: string } | null;
   projects: { id: string; title: string; stage: ProjectStage; updatedAt: number }[];
-  learning: { records: number; state: 'awaiting_evidence' | 'has_records' };
+  learning: { records: number; state: 'awaiting_evidence' | 'has_records'; lastAssessedAt: number | null };
 }
