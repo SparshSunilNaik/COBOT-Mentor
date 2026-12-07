@@ -19,6 +19,8 @@ import { emailSchema, newPasswordSchema } from '../shared/schemas';
  *   create-hod --email --name --department-code --department-name   (password via COBOT_INITIAL_PASSWORD or stdin)
  *   seed [--force]                  synthetic demo data for local development (refused when APP_ENV=production)
  *   reset --yes                     back up, delete and recreate the local database with demo data (refused in production)
+ *   doctor [--production] [--no-ollama] [--json]   readiness checks with remediation (never prints secrets)
+ *   models [--json]                 list models installed on the configured Ollama server (never downloads)
  */
 
 loadDotEnv();
@@ -148,10 +150,47 @@ async function main() {
       }
       break;
     }
+    case 'doctor': {
+      const { runDoctor, formatDoctor } = await import('./doctor');
+      const r = await runDoctor({ production: has('production'), skipOllama: has('no-ollama') });
+      console.log(has('json') ? JSON.stringify(r, null, 2) : formatDoctor(r));
+      if (r.checks.some((c) => c.status === 'FAIL')) process.exitCode = 1;
+      break;
+    }
+    case 'models': {
+      // Lists what is already installed on the configured Ollama server. Never pulls a model.
+      const { OllamaClient, ollamaConfigFromEnv } = await import('./ai/ollama');
+      const client = new OllamaClient(ollamaConfigFromEnv({ ...process.env, OLLAMA_MAX_RETRIES: '0' }));
+      if (client.configurationError) throw new Error(`OLLAMA_BASE_URL rejected: ${client.configurationError}`);
+      const status = await client.status(true);
+      if (status.state === 'unconfigured') throw new Error('OLLAMA_BASE_URL is not set in .env');
+      if (status.state === 'unreachable') throw new Error('Ollama is not reachable at OLLAMA_BASE_URL (is it running? is the SSH tunnel open?)');
+      const models = await client.listModelDetails();
+      if (has('json')) {
+        print({ version: status.version, mentorModel: status.mentorModel, assessmentModel: status.assessmentModel, models });
+        break;
+      }
+      console.log(`Ollama ${status.version ?? '?'}: ${models.length} installed model(s)\n`);
+      for (const m of models) {
+        const marks = [m.name === status.mentorModel.name || `${m.name}` === `${status.mentorModel.name}:latest` ? 'mentor' : '', m.name === status.assessmentModel.name || `${m.name}` === `${status.assessmentModel.name}:latest` ? 'assessment' : '']
+          .filter(Boolean)
+          .join(', ');
+        const size = m.sizeBytes ? `${(m.sizeBytes / 1024 ** 3).toFixed(1)} GB` : '?';
+        console.log(`  ${m.name.padEnd(40)} ${String(m.parameterSize ?? '').padEnd(8)} ${String(m.quantization ?? '').padEnd(8)} ${size.padStart(8)}${marks ? `   <- ${marks}` : ''}`);
+      }
+      if (!models.length) console.log('  (none) Ask the workstation administrator to install an instruction-tuned model. COBOT does not download models.');
+      console.log('\nSet in .env (the same tag may be used for both):');
+      console.log(`  OLLAMA_MENTOR_MODEL=${status.mentorModel.name ?? models[0]?.name ?? '<tag>'}`);
+      console.log(`  OLLAMA_ASSESSMENT_MODEL=${status.assessmentModel.name ?? status.mentorModel.name ?? models[0]?.name ?? '<tag>'}`);
+      if (status.mentorModel.name && !status.mentorModel.available) process.exitCode = 1;
+      if (status.assessmentModel.name && !status.assessmentModel.available) process.exitCode = 1;
+      break;
+    }
     default:
       console.log(
         'Commands: migrate [--no-backup] | verify | backup [--label name] | restore <file> | import-d1 [--from file] [--force] | ' +
-          'create-hod --email e --name n --department-code c --department-name d | seed [--force] | reset --yes',
+          'create-hod --email e --name n --department-code c --department-name d | seed [--force] | reset --yes | ' +
+          'doctor [--production] [--no-ollama] [--json] | models [--json]',
       );
       process.exitCode = command ? 1 : 0;
   }

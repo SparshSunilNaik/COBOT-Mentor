@@ -301,6 +301,24 @@ export class OllamaClient {
     return this.configError ?? this.resolution?.problem ?? null;
   }
 
+  /** Installed models with size and quantisation details (for the `models` CLI). Never downloads anything. */
+  async listModelDetails(): Promise<{ name: string; sizeBytes: number | null; parameterSize: string | null; quantization: string | null; family: string | null; modifiedAt: string | null }[]> {
+    const res = await this.request('/api/tags');
+    if (!res.ok) throw new OllamaError('upstream_error', `Model listing failed (${res.status})`);
+    type Tag = { name?: string; model?: string; size?: number; modified_at?: string; details?: { parameter_size?: string; quantization_level?: string; family?: string } };
+    const body = (await res.json().catch(() => null)) as { models?: Tag[] } | null;
+    return (body?.models ?? [])
+      .map((m) => ({
+        name: m.name ?? m.model ?? '',
+        sizeBytes: typeof m.size === 'number' ? m.size : null,
+        parameterSize: m.details?.parameter_size ?? null,
+        quantization: m.details?.quantization_level ?? null,
+        family: m.details?.family ?? null,
+        modifiedAt: m.modified_at ?? null,
+      }))
+      .filter((m) => m.name);
+  }
+
   /** Lists installed models. */
   async listModels(): Promise<string[]> {
     const res = await this.request('/api/tags');

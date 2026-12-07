@@ -29,6 +29,10 @@ curl -fsS -o /dev/null -w "%{http_code}\n" "http://127.0.0.1:$PORT/api/meta/demo
 curl -fsSI "http://127.0.0.1:$PORT/" | grep -qi "strict-transport-security" && echo "ok   HSTS on the web app"
 docker logs "$NAME" 2>&1 | grep -q '"msg":"server started"' && echo "ok   server started"
 [ -f "$DATA/cobot.db" ] && echo "ok   database created in the volume"
+curl -fsS "http://127.0.0.1:$PORT/api/meta/ready" >/dev/null && echo "ok   ready (migrations applied)"
+# Host networking: the container must reach the host's loopback Ollama without Ollama listening anywhere else.
+if docker exec "$NAME" node -e "fetch('http://127.0.0.1:11434/api/version').then(r=>r.json()).then(v=>{console.log('ok   container reaches host Ollama '+v.version)}).catch(()=>{console.log('WARN container cannot reach Ollama on 127.0.0.1:11434 (is Ollama running on this host?)')})"; then :; fi
+docker exec "$NAME" node dist-server/cli.mjs doctor --production --json >/dev/null 2>&1 && echo "ok   doctor --production passes in the container" || echo "note doctor --production reports problems (expected without models/backups); run it to see them"
 
 START=$(date +%s)
 docker stop -t 30 "$NAME" >/dev/null

@@ -1,0 +1,45 @@
+# COBOT Mentor (native Node.js under systemd). Installed by deploy/install.sh, which replaces @APP_DIR@, @NODE@ and
+# @USER@; do not copy this template unedited. The server listens on 127.0.0.1 only: the reverse proxy is the only
+# public entry point, and Ollama stays on loopback.
+[Unit]
+Description=COBOT Mentor
+Documentation=file://@APP_DIR@/docs/WORKSTATION_QUICKSTART.md
+After=network-online.target ollama.service
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@APP_DIR@
+EnvironmentFile=@APP_DIR@/.env
+Environment=APP_ENV=production HOST=127.0.0.1 PORT=8787 TRUST_PROXY=true NODE_ENV=production
+# Applies pending migrations (taking a verified backup first) before every start.
+ExecStartPre=@NODE@ dist-server/cli.mjs migrate
+ExecStart=@NODE@ --enable-source-maps dist-server/server.mjs
+Restart=on-failure
+RestartSec=5
+# Graceful shutdown: the server stops accepting requests, lets mentor replies finish for 15 s, then exits (25 s cap).
+KillSignal=SIGTERM
+TimeoutStopSec=30
+UMask=0027
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=@APP_DIR@/data
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+CapabilityBoundingSet=
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

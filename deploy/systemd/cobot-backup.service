@@ -1,0 +1,18 @@
+# Nightly COBOT database backup (consistent online copy + integrity check). Triggered by cobot-backup.timer.
+[Unit]
+Description=COBOT Mentor database backup
+After=cobot-mentor.service
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@APP_DIR@
+EnvironmentFile=@APP_DIR@/.env
+ExecStart=@NODE@ dist-server/cli.mjs backup --label nightly
+UMask=0027
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=@APP_DIR@/data

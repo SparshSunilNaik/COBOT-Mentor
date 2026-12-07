@@ -1,0 +1,11 @@
+# Runs cobot-backup.service every night at 02:15 (and on the next boot if the machine was off at that time).
+[Unit]
+Description=Nightly COBOT Mentor database backup
+
+[Timer]
+OnCalendar=*-*-* 02:15:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

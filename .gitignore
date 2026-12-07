@@ -21,3 +21,5 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/
+reports/
+.cobot-previous-ref

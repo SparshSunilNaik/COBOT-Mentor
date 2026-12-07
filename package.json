@@ -30,6 +30,9 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "smoke:ollama": "tsx scripts/smoke-ollama.ts",
+    "acceptance:ollama": "tsx scripts/acceptance-ollama.ts",
+    "doctor": "tsx src/server/cli.ts doctor",
+    "models": "tsx src/server/cli.ts models",
     "test:all": "npm run typecheck && npm run test && npm run test:e2e"
   },
   "dependencies": {

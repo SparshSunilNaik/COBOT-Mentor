@@ -12,7 +12,13 @@ export interface ServerConfig {
 
 /** Loads .env (if present) into process.env without overriding values that are already set. */
 export function loadDotEnv(file = '.env') {
-  if (existsSync(file)) process.loadEnvFile(file);
+  if (!existsSync(file)) return;
+  try {
+    process.loadEnvFile(file);
+  } catch (e) {
+    // Under systemd the variables come from EnvironmentFile; a .env the service user may not read is not an error.
+    if ((e as NodeJS.ErrnoException).code !== 'EACCES' && (e as NodeJS.ErrnoException).code !== 'EPERM') throw e;
+  }
 }
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);

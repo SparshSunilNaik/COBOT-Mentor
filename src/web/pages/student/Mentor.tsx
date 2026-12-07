@@ -48,6 +48,14 @@ export function useMentorStatus() {
   });
 }
 
+// Links in mentor replies open in a new tab without access to this window.
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  if (node.tagName === 'A') {
+    node.setAttribute('target', '_blank');
+    node.setAttribute('rel', 'noopener noreferrer nofollow');
+  }
+});
+
 /** Mentor text is Markdown from the model: rendered, then sanitised (no raw HTML, scripts or event handlers survive). */
 function Markdown({ text }: { text: string }) {
   const html = useMemo(() => {
@@ -56,6 +64,8 @@ function Markdown({ text }: { text: string }) {
       USE_PROFILES: { html: true },
       FORBID_TAGS: ['style', 'img', 'iframe', 'form', 'input'],
       FORBID_ATTR: ['style'],
+      // Only web and mail links; never javascript:, data: or relative paths that could act on COBOT itself.
+      ALLOWED_URI_REGEXP: /^(?:https?:|mailto:)/i,
     });
   }, [text]);
   return <div className="cobot-prose" dangerouslySetInnerHTML={{ __html: html }} />;
