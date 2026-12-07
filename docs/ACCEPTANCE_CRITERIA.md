@@ -52,7 +52,7 @@ Checked = verified by automated tests or a recorded manual check on the developm
 - [x] Production start-up refuses weak/placeholder secrets, insecure origins, dev settings, non-loopback binds and demo accounts.
 - [x] Mentor Markdown links restricted to http(s)/mailto with `noopener noreferrer`.
 - [x] `npm audit --omit=dev`: 0 vulnerabilities.
-- [ ] `.dev.vars` / `.wrangler/` cleanup — awaiting the owner's approval (see SECURITY.md).
+- [x] Legacy `.dev.vars` and `.wrangler/` removed from the development laptop with the owner's approval (never tracked in git).
 
 ## Phase 5 — deployment readiness (prepared, not run on Linux)
 - [x] `npm run doctor` (`--production`) with PASS/WARN/FAIL/SKIPPED and remediation, never printing secrets (tested).
